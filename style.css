@@ -125,10 +125,10 @@ body {
 }
 
 .pill {
-  padding: 6px 11px;
+  padding: 6px 10px;
   display: flex;
   flex-direction: column;
-  min-width: 92px;
+  min-width: 74px;
 }
 
 .pill-muted {

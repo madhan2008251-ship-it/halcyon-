@@ -113,8 +113,28 @@ assert.strictEqual(api.state.heldKeys.size, 0, "clearHeldInputs should release a
 api.update(0.05);
 assert.strictEqual(api.objects.anchorChain.wound, woundAfterHold, "No further winding after held input cleared");
 
+// 5. HUD updates from game state and freezes on completion
+api.resetScene();
+for (let i = 0; i < 40; i++) api.update(0.05);
+assert.strictEqual(getEl("elapsedValue").textContent, "00:02", "Elapsed HUD should update during active play");
+
+// Complete mooring
+api.objects.anchorChain.wound = 1;
+api.objects.heavyBarge.position.x = api.objects.mooringBerth.position.x;
+api.objects.heavyBarge.position.y = api.objects.mooringBerth.position.y;
+api.update(0.05);
+assert.strictEqual(api.state.moored, true, "Barge should be moored");
+assert.strictEqual(api.state.hudFrozen, true, "HUD should freeze on completion");
+
+const frozenElapsed = api.state.elapsedTime;
+const frozenElapsedText = getEl("elapsedValue").textContent;
+for (let i = 0; i < 20; i++) api.update(0.1);
+assert.strictEqual(api.state.elapsedTime, frozenElapsed, "Elapsed time must remain frozen after completion");
+assert.strictEqual(getEl("elapsedValue").textContent, frozenElapsedText, "Elapsed HUD readout must stay frozen");
+
 console.log("ALL_INTERACTION_TESTS_PASSED", {
   mappedClick: mapped,
   collectedAfterRevisit,
   woundAfterHold: Number(woundAfterHold.toFixed(4)),
+  frozenElapsedText,
 });

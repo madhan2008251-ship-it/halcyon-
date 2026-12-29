@@ -6,6 +6,7 @@
   const pressureFillEl = document.getElementById("pressureFill");
   const dataValueEl = document.getElementById("dataValue");
   const distanceValueEl = document.getElementById("distanceValue");
+  const elapsedValueEl = document.getElementById("elapsedValue");
   const pointerCoordsEl = document.getElementById("pointerCoords");
   const victoryBannerEl = document.getElementById("victoryBanner");
   const redlineBannerEl = document.getElementById("redlineBanner");
@@ -107,6 +108,8 @@
 
   const state = {
     time: 0,
+    elapsedTime: 0,
+    hudFrozen: false,
     current: { angle: 0.15, strength: 14 },
     pressure: 0,
     firstSuccess: false,
@@ -177,6 +180,8 @@
       item.collected = item.reset.collected;
     }
 
+    state.elapsedTime = 0;
+    state.hudFrozen = false;
     state.pressure = 0;
     state.moored = false;
     state.overpressured = false;
@@ -446,6 +451,9 @@
 
   function update(dt) {
     state.time += dt;
+    if (!state.moored && !state.overpressured) {
+      state.elapsedTime += dt;
+    }
 
     if (!state.moored && !state.overpressured) {
       if (isWindKeyHeld()) {
@@ -475,6 +483,8 @@
       }
       if (state.pressure >= CRITICAL_REDLINE) {
         state.overpressured = true;
+        updateHud();
+        state.hudFrozen = true;
         redlineBannerEl.classList.remove("hidden");
       }
     }
@@ -525,6 +535,8 @@
     const distToBerth = Math.hypot(barge.position.x - berth.position.x, barge.position.y - berth.position.y);
     if (!state.moored && !state.overpressured && chain.wound >= 0.98 && distToBerth < berth.shape.radius + 12) {
       state.moored = true;
+      updateHud();
+      state.hudFrozen = true;
       victoryBannerEl.classList.remove("hidden");
     }
 
@@ -540,13 +552,23 @@
     updateHud();
   }
 
+  function formatElapsed(seconds) {
+    const total = Math.max(0, Math.floor(seconds));
+    const mins = String(Math.floor(total / 60)).padStart(2, "0");
+    const secs = String(total % 60).padStart(2, "0");
+    return `${mins}:${secs}`;
+  }
+
   function updateHud() {
-    const pct = Math.round(state.pressure);
-    pressureValueEl.textContent = `${pct}%`;
-    pressureFillEl.style.width = `${Math.min(100, pct)}%`;
-    const collectedCount = collectibles.filter((c) => c.collected).length;
-    dataValueEl.textContent = `${collectedCount} / ${collectibles.length}`;
-    distanceValueEl.textContent = `${Math.round(objects.anchorChain.wound * 100)}%`;
+    if (!state.hudFrozen) {
+      const pct = Math.round(state.pressure);
+      pressureValueEl.textContent = `${pct}%`;
+      pressureFillEl.style.width = `${Math.min(100, pct)}%`;
+      const collectedCount = collectibles.filter((c) => c.collected).length;
+      dataValueEl.textContent = `${collectedCount} / ${collectibles.length}`;
+      distanceValueEl.textContent = `${Math.round(objects.anchorChain.wound * 100)}%`;
+      elapsedValueEl.textContent = formatElapsed(state.elapsedTime);
+    }
 
     if (state.pointer.inside) {
       pointerCoordsEl.textContent = `Pointer: ${Math.round(state.pointer.x)}, ${Math.round(state.pointer.y)} / 960×540`;
