@@ -337,29 +337,51 @@
 
   function drawBackground() {
     const waterGrad = ctx.createLinearGradient(0, 0, LOGICAL_W, LOGICAL_H);
-    waterGrad.addColorStop(0, "#15262e");
-    waterGrad.addColorStop(0.55, "#1b333d");
-    waterGrad.addColorStop(1, "#13232a");
+    waterGrad.addColorStop(0, "#122128");
+    waterGrad.addColorStop(0.55, "#182e37");
+    waterGrad.addColorStop(1, "#101e24");
     ctx.fillStyle = waterGrad;
     ctx.fillRect(0, 0, LOGICAL_W, LOGICAL_H);
 
+    // Low-contrast submerged tidepool shelves & pebbles
     for (const tp of TIDEPOOLS) {
       ctx.save();
       ctx.translate(tp.x, tp.y);
       ctx.rotate(tp.rot);
-      ctx.fillStyle = "rgba(44, 77, 88, 0.35)";
+      ctx.fillStyle = "rgba(38, 68, 78, 0.38)";
       ctx.beginPath();
       ctx.ellipse(0, 0, tp.rx, tp.ry, 0, 0, Math.PI * 2);
       ctx.fill();
 
-      ctx.strokeStyle = "rgba(92, 134, 146, 0.16)";
+      ctx.strokeStyle = "rgba(86, 126, 138, 0.16)";
       ctx.lineWidth = 1.5;
       ctx.beginPath();
       ctx.ellipse(0, 0, tp.rx * 0.76, tp.ry * 0.74, 0, 0, Math.PI * 2);
       ctx.stroke();
+
+      // Subtle submerged tidepool stones (muted)
+      ctx.fillStyle = "rgba(30, 52, 60, 0.45)";
+      ctx.beginPath();
+      ctx.ellipse(-tp.rx * 0.35, tp.ry * 0.15, 10, 6, 0.2, 0, Math.PI * 2);
+      ctx.ellipse(tp.rx * 0.28, -tp.ry * 0.2, 7, 5, -0.3, 0, Math.PI * 2);
+      ctx.fill();
       ctx.restore();
     }
 
+    // Subtle animated water caustics shimmer (low contrast)
+    ctx.save();
+    ctx.strokeStyle = "rgba(110, 156, 168, 0.06)";
+    ctx.lineWidth = 1.2;
+    for (let i = 0; i < 5; i++) {
+      const cx = 220 + i * 145 + Math.sin(state.time * 0.5 + i) * 14;
+      const cy = 190 + (i % 2) * 135 + Math.cos(state.time * 0.4 + i) * 10;
+      ctx.beginPath();
+      ctx.ellipse(cx, cy, 44, 18, 0.2 * i, 0, Math.PI * 2);
+      ctx.stroke();
+    }
+    ctx.restore();
+
+    // Gentle shifting current ribbons
     ctx.save();
     for (let i = 0; i < 6; i++) {
       const baseY = 135 + i * 52;
@@ -383,11 +405,12 @@
     }
     ctx.restore();
 
+    // Sheltered cove rock headlands (muted charcoal-slate)
     for (const rock of COVE_ROCKS) {
       ctx.save();
       ctx.translate(rock.x, rock.y);
-      ctx.fillStyle = "#1c272c";
-      ctx.strokeStyle = "#29383f";
+      ctx.fillStyle = "#192328";
+      ctx.strokeStyle = "#253339";
       ctx.lineWidth = 1.5;
       ctx.beginPath();
       rock.pts.forEach(([px, py], idx) => {
