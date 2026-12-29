@@ -10,6 +10,8 @@
   const pointerCoordsEl = document.getElementById("pointerCoords");
   const victoryBannerEl = document.getElementById("victoryBanner");
   const redlineBannerEl = document.getElementById("redlineBanner");
+  const victoryReasonEl = document.getElementById("victoryReason");
+  const redlineReasonEl = document.getElementById("redlineReason");
   const retryBtn = document.getElementById("retryBtn");
   const replayBtn = document.getElementById("replayBtn");
   const retryDangerBtn = document.getElementById("retryDangerBtn");
@@ -185,12 +187,15 @@
     state.pressure = 0;
     state.moored = false;
     state.overpressured = false;
+    state.heldKeys.clear();
     state.drag.active = false;
     state.drag.nodeIndex = -1;
     state.hoverNode = -1;
     state.ripples = [];
+    canvas.classList.remove("dragging");
     victoryBannerEl.classList.add("hidden");
     redlineBannerEl.classList.add("hidden");
+    updateInteractiveStates();
     updateHud();
   }
 
@@ -483,6 +488,7 @@
       }
       if (state.pressure >= CRITICAL_REDLINE) {
         state.overpressured = true;
+        redlineReasonEl.textContent = `Failure reason: Central pressure reached ${Math.round(state.pressure)}%, exceeding the ${CRITICAL_REDLINE}% critical redline.`;
         updateHud();
         state.hudFrozen = true;
         redlineBannerEl.classList.remove("hidden");
@@ -532,9 +538,11 @@
       }
     }
 
+    const allDataCollected = collectibles.every((c) => c.collected);
     const distToBerth = Math.hypot(barge.position.x - berth.position.x, barge.position.y - berth.position.y);
-    if (!state.moored && !state.overpressured && chain.wound >= 0.98 && distToBerth < berth.shape.radius + 12) {
+    if (!state.moored && !state.overpressured && allDataCollected && chain.wound >= 0.98 && distToBerth < berth.shape.radius + 12) {
       state.moored = true;
+      victoryReasonEl.textContent = `Success: All ${collectibles.length} scientific data readings collected and heavy barge moored in ${formatElapsed(state.elapsedTime)}.`;
       updateHud();
       state.hudFrozen = true;
       victoryBannerEl.classList.remove("hidden");

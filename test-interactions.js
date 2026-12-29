@@ -25,8 +25,15 @@ function createMockElement(id) {
 }
 
 const elements = new Map();
+const listeners = { window: {}, document: {}, elements: {} };
 const getEl = (id) => {
-  if (!elements.has(id)) elements.set(id, createMockElement(id));
+  if (!elements.has(id)) {
+    const el = createMockElement(id);
+    el.addEventListener = (ev, fn) => {
+      listeners.elements[`${id}:${ev}`] = fn;
+    };
+    elements.set(id, el);
+  }
   return elements.get(id);
 };
 
@@ -38,10 +45,14 @@ const sandbox = {
   document: {
     hidden: false,
     getElementById: getEl,
-    addEventListener() {},
+    addEventListener(ev, fn) {
+      listeners.document[ev] = fn;
+    },
   },
   window: {
-    addEventListener() {},
+    addEventListener(ev, fn) {
+      listeners.window[ev] = fn;
+    },
   },
   requestAnimationFrame: undefined,
 };
@@ -118,19 +129,47 @@ api.resetScene();
 for (let i = 0; i < 40; i++) api.update(0.05);
 assert.strictEqual(getEl("elapsedValue").textContent, "00:02", "Elapsed HUD should update during active play");
 
-// Complete mooring
+// Complete mooring after collecting all 3 scientific data stations
+api.collectibles.forEach((c) => { c.collected = true; });
 api.objects.anchorChain.wound = 1;
 api.objects.heavyBarge.position.x = api.objects.mooringBerth.position.x;
 api.objects.heavyBarge.position.y = api.objects.mooringBerth.position.y;
 api.update(0.05);
-assert.strictEqual(api.state.moored, true, "Barge should be moored");
+assert.strictEqual(api.state.moored, true, "Barge should be moored once all data is collected");
 assert.strictEqual(api.state.hudFrozen, true, "HUD should freeze on completion");
+assert(getEl("victoryReason").textContent.includes("All 3 scientific data readings collected"), "Victory reason should be shown");
 
 const frozenElapsed = api.state.elapsedTime;
 const frozenElapsedText = getEl("elapsedValue").textContent;
 for (let i = 0; i < 20; i++) api.update(0.1);
 assert.strictEqual(api.state.elapsedTime, frozenElapsed, "Elapsed time must remain frozen after completion");
 assert.strictEqual(getEl("elapsedValue").textContent, frozenElapsedText, "Elapsed HUD readout must stay frozen");
+
+// 6. Winnable directly from play (steady winding without hitting redline)
+api.resetScene();
+for (let step = 0; step < 30; step++) {
+  api.windRope(0.6);
+  for (let t = 0; t < 20; t++) api.update(0.05);
+  if (api.state.moored) break;
+}
+assert.strictEqual(api.state.overpressured, false, "Steady play should not overpressure");
+assert.strictEqual(api.state.moored, true, "Level 1 must be winnable directly from play");
+assert(api.collectibles.every((c) => c.collected), "All 3 collectibles should be collected during play");
+
+// 7. Stated failure condition (critical redline) and clean reset via R key
+api.resetScene();
+for (let i = 0; i < 8; i++) api.windRope(0.6);
+api.update(0.016);
+assert.strictEqual(api.state.overpressured, true, "Rapid over-ratcheting should trigger critical redline failure");
+assert(getEl("redlineReason").textContent.includes("Failure reason:"), "Failure reason should be displayed");
+
+listeners.window.keydown({ code: "KeyR", repeat: false });
+assert.strictEqual(api.state.overpressured, false, "R key should reset overpressured state");
+assert.strictEqual(api.state.moored, false, "R key should reset moored state");
+assert.strictEqual(api.state.hudFrozen, false, "R key should unfreeze HUD");
+assert.strictEqual(api.state.elapsedTime, 0, "R key should reset elapsed time");
+assert.strictEqual(api.objects.anchorChain.wound, 0, "R key should reset chain wound");
+assert(api.collectibles.every((c) => !c.collected), "R key should reset all collectibles");
 
 console.log("ALL_INTERACTION_TESTS_PASSED", {
   mappedClick: mapped,

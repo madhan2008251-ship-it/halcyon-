@@ -10,7 +10,7 @@
   <div class="shell">
     <header class="top-bar">
       <div class="title-block">
-        <span class="eyebrow">G1595 · LEVEL 1 · TRAINING HUD</span>
+        <span class="eyebrow">G1595 · LEVEL 1 · RESULT &amp; RETRY</span>
         <h1>Halcyon Capstan</h1>
       </div>
 
@@ -53,7 +53,7 @@
         <div class="overlay-card">
           <span class="eyebrow">BERTH SECURED</span>
           <h2>Heavy Barge Moored</h2>
-          <p>You ratcheted the capstan rig and hauled the barge clear before the receding moon-tide eddies blocked the route.</p>
+          <p id="victoryReason">All 3 scientific data readings collected and the heavy barge is safely moored in the berth.</p>
           <button id="replayBtn" class="btn-primary" type="button">Retry Haul</button>
         </div>
       </div>
@@ -62,7 +62,7 @@
         <div class="overlay-card overlay-card-danger">
           <span class="eyebrow">CRITICAL REDLINE EXCEEDED</span>
           <h2>Chain Rig Overpressured</h2>
-          <p>The central pressure gauge crossed its critical redline against the shifting current.</p>
+          <p id="redlineReason">The central pressure gauge crossed its 82% critical redline against the shifting current.</p>
           <button id="retryDangerBtn" class="btn-primary" type="button">Retry</button>
         </div>
       </div>
