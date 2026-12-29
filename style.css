@@ -279,3 +279,14 @@ body {
   color: #cfe0e4;
   margin-bottom: 16px;
 }
+
+.banner-actions {
+  display: flex;
+  gap: 10px;
+  justify-content: center;
+  flex-wrap: wrap;
+}
+
+.hidden {
+  display: none !important;
+}

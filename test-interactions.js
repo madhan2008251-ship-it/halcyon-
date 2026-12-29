@@ -11,6 +11,7 @@ function createMockElement(id) {
     classList: {
       add() {},
       remove() {},
+      toggle() {},
     },
     addEventListener() {},
     setPointerCapture() {},
@@ -67,7 +68,6 @@ assert(api, "__halcyon test API should be exposed");
 // 1. Test canvas coordinates for clicks & valid action
 api.resetScene();
 const nodeA = api.objects.capstanNodeA;
-// Client coords at 2x scale for nodeA
 const mapped = api.toCanvasCoords(nodeA.position.x * 2, nodeA.position.y * 2);
 assert(Math.abs(mapped.x - nodeA.position.x) < 0.01, "Canvas X mapping should match logical 960x540");
 assert(Math.abs(mapped.y - nodeA.position.y) < 0.01, "Canvas Y mapping should match logical 960x540");
@@ -129,7 +129,6 @@ api.resetScene();
 for (let i = 0; i < 40; i++) api.update(0.05);
 assert.strictEqual(getEl("elapsedValue").textContent, "00:02", "Elapsed HUD should update during active play");
 
-// Complete mooring after collecting all 3 scientific data stations
 api.collectibles.forEach((c) => { c.collected = true; });
 api.objects.anchorChain.wound = 1;
 api.objects.heavyBarge.position.x = api.objects.mooringBerth.position.x;
@@ -171,9 +170,38 @@ assert.strictEqual(api.state.elapsedTime, 0, "R key should reset elapsed time");
 assert.strictEqual(api.objects.anchorChain.wound, 0, "R key should reset chain wound");
 assert(api.collectibles.every((c) => !c.collected), "R key should reset all collectibles");
 
+// 8. Level 2 transition via Next button, moving blockers, tighter timing, and transient state cleanup
+api.state.ripples.push({ x: 100, y: 100, r: 5, alpha: 0.5 });
+api.state.heldKeys.add("KeyD");
+listeners.elements["nextLevelBtn:click"]();
+assert.strictEqual(api.state.currentLevel, 2, "Next button should switch to Level 2");
+assert.strictEqual(api.state.ripples.length, 0, "Transition should clear transient ripples");
+assert.strictEqual(api.state.heldKeys.size, 0, "Transition should clear transient heldKeys");
+assert.strictEqual(api.state.timeRemaining, 45, "Level 2 should start with 45s tighter tide timer");
+assert.strictEqual(api.movingBlockers.length, 2, "Level 2 should have 2 moving blockers");
+assert.strictEqual(api.collectibles.length, 4, "Level 2 should have 4 scientific data collectibles");
+
+const b1 = api.movingBlockers[0];
+api.objects.heavyBarge.position.x = b1.position.x;
+api.objects.heavyBarge.position.y = b1.position.y;
+api.update(0.016);
+assert.strictEqual(api.state.blocked, true, "Touching moving blocker should trigger failure");
+assert(getEl("redlineReason").textContent.includes("moving moon-tide blocker"), "Blocker failure reason should be shown");
+
+api.resetScene();
+assert.strictEqual(api.state.blocked, false, "Reset should clear blocked state");
+assert.strictEqual(api.state.timeRemaining, 45, "Reset should restore Level 2 tide timer");
+
+api.state.timeRemaining = 0.01;
+api.update(0.05);
+assert.strictEqual(api.state.overpressured, true, "Timer expiry should trigger failure");
+assert(getEl("redlineReason").textContent.includes("Tighter tide timer expired"), "Timer expiry reason should be shown");
+
 console.log("ALL_INTERACTION_TESTS_PASSED", {
   mappedClick: mapped,
   collectedAfterRevisit,
   woundAfterHold: Number(woundAfterHold.toFixed(4)),
   frozenElapsedText,
+  level2Blockers: api.movingBlockers.length,
+  level2Collectibles: api.collectibles.length,
 });

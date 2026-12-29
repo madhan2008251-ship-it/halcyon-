@@ -6,12 +6,16 @@
   const pressureFillEl = document.getElementById("pressureFill");
   const dataValueEl = document.getElementById("dataValue");
   const distanceValueEl = document.getElementById("distanceValue");
+  const elapsedLabelEl = document.getElementById("elapsedLabel");
   const elapsedValueEl = document.getElementById("elapsedValue");
+  const eddyStatusEl = document.getElementById("eddyStatus");
+  const levelEyebrowEl = document.getElementById("levelEyebrow");
   const pointerCoordsEl = document.getElementById("pointerCoords");
   const victoryBannerEl = document.getElementById("victoryBanner");
   const redlineBannerEl = document.getElementById("redlineBanner");
   const victoryReasonEl = document.getElementById("victoryReason");
   const redlineReasonEl = document.getElementById("redlineReason");
+  const nextLevelBtn = document.getElementById("nextLevelBtn");
   const retryBtn = document.getElementById("retryBtn");
   const replayBtn = document.getElementById("replayBtn");
   const retryDangerBtn = document.getElementById("retryDangerBtn");
@@ -19,7 +23,44 @@
   // 960 x 540 logical canvas dimensions
   const LOGICAL_W = 960;
   const LOGICAL_H = 540;
-  const CRITICAL_REDLINE = 82;
+
+  // Separate Level 1 & Level 2 configurations
+  const LEVELS = {
+    1: {
+      id: 1,
+      eyebrow: "G1595 · LEVEL 1 · SHELTERED COVE",
+      eddyStatus: "Route Clear",
+      timeLimit: null, // Untimed training layout
+      redline: 82,
+      pressureDecay: 24,
+      currentStrength: 12,
+      collectibles: [
+        { id: "data-1", label: "Current Sensor α", position: { x: 625, y: 252 }, radius: 20, collected: false, reset: { collected: false } },
+        { id: "data-2", label: "Tidepool Core β", position: { x: 520, y: 265 }, radius: 20, collected: false, reset: { collected: false } },
+        { id: "data-3", label: "Salinity Probe γ", position: { x: 425, y: 277 }, radius: 20, collected: false, reset: { collected: false } },
+      ],
+      movingBlockers: [],
+    },
+    2: {
+      id: 2,
+      eyebrow: "G1595 · LEVEL 2 · MOON-TIDE CHANNEL",
+      eddyStatus: "Active Blockers",
+      timeLimit: 45, // Tighter timing: 45s before moon-tide eddies seal the route
+      redline: 76,
+      pressureDecay: 20,
+      currentStrength: 20,
+      collectibles: [
+        { id: "l2-data-1", label: "Eddy Buoy α", position: { x: 650, y: 249 }, radius: 19, collected: false, reset: { collected: false } },
+        { id: "l2-data-2", label: "Tide Shear β", position: { x: 565, y: 259 }, radius: 19, collected: false, reset: { collected: false } },
+        { id: "l2-data-3", label: "Reef Probe γ", position: { x: 485, y: 269 }, radius: 19, collected: false, reset: { collected: false } },
+        { id: "l2-data-4", label: "Berth Beacon δ", position: { x: 410, y: 278 }, radius: 19, collected: false, reset: { collected: false } },
+      ],
+      movingBlockers: [
+        { id: "blocker-1", x: 595, baseY: 255, ampY: 92, speed: 1.8, phase: 0, radius: 18, position: { x: 595, y: 255 } },
+        { id: "blocker-2", x: 455, baseY: 272, ampY: 96, speed: 2.2, phase: Math.PI, radius: 18, position: { x: 455, y: 272 } },
+      ],
+    },
+  };
 
   // Interactive objects registry: each part defines position, shape, state ("idle" | "selected" | "completed"), and reset
   const objects = {
@@ -80,12 +121,9 @@
 
   const capstanNodes = [objects.capstanNodeA, objects.capstanNodeB];
 
-  // Level 1 scientific data collectibles along the sheltered cove haul route (collect once per id)
-  const collectibles = [
-    { id: "data-1", label: "Current Sensor α", position: { x: 625, y: 252 }, radius: 20, collected: false, reset: { collected: false } },
-    { id: "data-2", label: "Tidepool Core β", position: { x: 520, y: 265 }, radius: 20, collected: false, reset: { collected: false } },
-    { id: "data-3", label: "Salinity Probe γ", position: { x: 425, y: 277 }, radius: 20, collected: false, reset: { collected: false } },
-  ];
+  // Active level data (populated by loadLevel)
+  let collectibles = [];
+  let movingBlockers = [];
 
   // Receding moon-tide eddy route markers (inactive in introductory layout)
   const INACTIVE_EDDIES = [
@@ -109,15 +147,18 @@
   ];
 
   const state = {
+    currentLevel: 1,
     time: 0,
     elapsedTime: 0,
+    timeRemaining: null,
     hudFrozen: false,
-    current: { angle: 0.15, strength: 14 },
+    current: { angle: 0.15, strength: 12 },
     pressure: 0,
     firstSuccess: false,
     hintOpacity: 1,
     moored: false,
     overpressured: false,
+    blocked: false,
     drag: {
       active: false,
       nodeIndex: -1,
@@ -144,7 +185,25 @@
     }
   }
 
+  function loadLevel(levelNumber) {
+    const cfg = LEVELS[levelNumber] || LEVELS[1];
+    state.currentLevel = cfg.id;
+    collectibles = cfg.collectibles.map((c) => ({
+      ...c,
+      position: { ...c.position },
+      reset: { ...c.reset },
+    }));
+    movingBlockers = cfg.movingBlockers.map((b) => ({
+      ...b,
+      position: { x: b.x, y: b.baseY },
+    }));
+    levelEyebrowEl.textContent = cfg.eyebrow;
+    eddyStatusEl.textContent = cfg.eddyStatus;
+    resetScene();
+  }
+
   function resetScene() {
+    const cfg = LEVELS[state.currentLevel] || LEVELS[1];
     const d = objects.capstanDrum;
     d.position.x = d.reset.x;
     d.position.y = d.reset.y;
@@ -181,20 +240,31 @@
     for (const item of collectibles) {
       item.collected = item.reset.collected;
     }
+    for (const blocker of movingBlockers) {
+      blocker.position.x = blocker.x;
+      blocker.position.y = blocker.baseY;
+    }
 
+    // Clear all transient state on reset / level transition
+    state.time = 0;
     state.elapsedTime = 0;
+    state.timeRemaining = cfg.timeLimit;
     state.hudFrozen = false;
     state.pressure = 0;
     state.moored = false;
     state.overpressured = false;
+    state.blocked = false;
     state.heldKeys.clear();
     state.drag.active = false;
     state.drag.nodeIndex = -1;
+    state.drag.accumulatedDelta = 0;
+    state.drag.pointerDownPos = null;
     state.hoverNode = -1;
     state.ripples = [];
     canvas.classList.remove("dragging");
     victoryBannerEl.classList.add("hidden");
     redlineBannerEl.classList.add("hidden");
+    nextLevelBtn.classList.toggle("hidden", state.currentLevel !== 1);
     updateInteractiveStates();
     updateHud();
   }
@@ -287,7 +357,7 @@
 
   // Shared action: wind rope/chain clockwise around the capstan
   function windRope(radians) {
-    if (radians <= 0 || state.moored || state.overpressured) return;
+    if (radians <= 0 || state.moored || state.overpressured || state.blocked) return;
     const drum = objects.capstanDrum;
     const chain = objects.anchorChain;
 
@@ -317,7 +387,7 @@
 
   // Shared action: release rope/chain counter-clockwise to slacken & relieve pressure
   function releaseRope(radians) {
-    if (radians <= 0 || state.moored || state.overpressured) return;
+    if (radians <= 0 || state.moored || state.overpressured || state.blocked) return;
     const drum = objects.capstanDrum;
     const chain = objects.anchorChain;
     if (chain.wound <= 0) return;
@@ -361,7 +431,7 @@
   canvas.addEventListener("pointerdown", (e) => {
     const pt = toCanvasCoords(e.clientX, e.clientY);
     state.pointer = { x: pt.x, y: pt.y, inside: true };
-    if (state.moored || state.overpressured) return;
+    if (state.moored || state.overpressured || state.blocked) return;
 
     const hit = findHitNode(pt);
     if (hit !== -1) {
@@ -450,17 +520,34 @@
     if (document.hidden) clearHeldInputs();
   });
 
+  nextLevelBtn.addEventListener("click", () => loadLevel(2));
   retryBtn.addEventListener("click", resetScene);
   replayBtn.addEventListener("click", resetScene);
   retryDangerBtn.addEventListener("click", resetScene);
 
+  function triggerFailure(reason) {
+    state.overpressured = true;
+    redlineReasonEl.textContent = reason;
+    updateHud();
+    state.hudFrozen = true;
+    redlineBannerEl.classList.remove("hidden");
+  }
+
   function update(dt) {
+    const cfg = LEVELS[state.currentLevel] || LEVELS[1];
     state.time += dt;
-    if (!state.moored && !state.overpressured) {
+    const isEnded = state.moored || state.overpressured || state.blocked;
+    if (!isEnded) {
       state.elapsedTime += dt;
+      if (state.timeRemaining !== null) {
+        state.timeRemaining = Math.max(0, state.timeRemaining - dt);
+        if (state.timeRemaining <= 0) {
+          triggerFailure("Failure reason: Tighter tide timer expired before the barge was moored.");
+        }
+      }
     }
 
-    if (!state.moored && !state.overpressured) {
+    if (!state.moored && !state.overpressured && !state.blocked) {
       if (isWindKeyHeld()) {
         windRope(KEY_RATCHET_SPEED * dt);
       } else if (isReleaseKeyHeld()) {
@@ -481,22 +568,18 @@
       drum.pawlKick = Math.max(0, drum.pawlKick - dt * 6);
     }
 
-    if (!state.overpressured && !state.moored) {
+    if (!state.overpressured && !state.moored && !state.blocked) {
       const baseline = chain.wound * 18;
       if (state.pressure > baseline) {
-        state.pressure = Math.max(baseline, state.pressure - dt * 24);
+        state.pressure = Math.max(baseline, state.pressure - dt * cfg.pressureDecay);
       }
-      if (state.pressure >= CRITICAL_REDLINE) {
-        state.overpressured = true;
-        redlineReasonEl.textContent = `Failure reason: Central pressure reached ${Math.round(state.pressure)}%, exceeding the ${CRITICAL_REDLINE}% critical redline.`;
-        updateHud();
-        state.hudFrozen = true;
-        redlineBannerEl.classList.remove("hidden");
+      if (state.pressure >= cfg.redline) {
+        triggerFailure(`Failure reason: Central pressure reached ${Math.round(state.pressure)}%, exceeding the ${cfg.redline}% critical redline.`);
       }
     }
 
     state.current.angle = 0.25 + Math.sin(state.time * 0.45) * 0.35;
-    state.current.strength = 12 + Math.sin(state.time * 0.7) * 4;
+    state.current.strength = cfg.currentStrength + Math.sin(state.time * 0.7) * 4;
 
     const curVx = Math.cos(state.current.angle) * state.current.strength;
     const curVy = Math.sin(state.current.angle) * state.current.strength;
@@ -523,13 +606,26 @@
     const sway = Math.sin(state.time * 1.4) * 0.025;
     barge.angle += normalizeAngleDelta(aimAngle + sway - barge.angle) * Math.min(1, dt * 2.5);
 
+    // Update moving blockers (Level 2+) and check sprite-bounds contact
+    for (const blocker of movingBlockers) {
+      blocker.position.x = blocker.x;
+      blocker.position.y = blocker.baseY + Math.sin(state.time * blocker.speed + blocker.phase) * blocker.ampY;
+      if (!state.moored && !state.overpressured && !state.blocked && isBargeTouchingCircle(barge, blocker.position, blocker.radius)) {
+        state.blocked = true;
+        redlineReasonEl.textContent = "Failure reason: Heavy barge struck a moving moon-tide blocker.";
+        updateHud();
+        state.hudFrozen = true;
+        redlineBannerEl.classList.remove("hidden");
+      }
+    }
+
     // Keep chain midpoint updated
     const cleat = getBargeCleatPos();
     chain.position.x = (drum.position.x + cleat.x) * 0.5;
     chain.position.y = (drum.position.y + cleat.y) * 0.5;
 
-    // Level 1 mechanic: collect scientific data once per unique id using exact barge sprite bounds
-    if (!state.overpressured && !state.moored) {
+    // Collect scientific data once per unique id using exact barge sprite bounds
+    if (!state.overpressured && !state.moored && !state.blocked) {
       for (const item of collectibles) {
         if (item.collected === false && isBargeTouchingCircle(barge, item.position, item.radius)) {
           item.collected = true;
@@ -540,9 +636,10 @@
 
     const allDataCollected = collectibles.every((c) => c.collected);
     const distToBerth = Math.hypot(barge.position.x - berth.position.x, barge.position.y - berth.position.y);
-    if (!state.moored && !state.overpressured && allDataCollected && chain.wound >= 0.98 && distToBerth < berth.shape.radius + 12) {
+    if (!state.moored && !state.overpressured && !state.blocked && allDataCollected && chain.wound >= 0.98 && distToBerth < berth.shape.radius + 12) {
       state.moored = true;
       victoryReasonEl.textContent = `Success: All ${collectibles.length} scientific data readings collected and heavy barge moored in ${formatElapsed(state.elapsedTime)}.`;
+      nextLevelBtn.classList.toggle("hidden", state.currentLevel !== 1);
       updateHud();
       state.hudFrozen = true;
       victoryBannerEl.classList.remove("hidden");
@@ -575,7 +672,13 @@
       const collectedCount = collectibles.filter((c) => c.collected).length;
       dataValueEl.textContent = `${collectedCount} / ${collectibles.length}`;
       distanceValueEl.textContent = `${Math.round(objects.anchorChain.wound * 100)}%`;
-      elapsedValueEl.textContent = formatElapsed(state.elapsedTime);
+      if (state.timeRemaining !== null) {
+        elapsedLabelEl.textContent = "Tide Timer";
+        elapsedValueEl.textContent = formatElapsed(state.timeRemaining);
+      } else {
+        elapsedLabelEl.textContent = "Elapsed";
+        elapsedValueEl.textContent = formatElapsed(state.elapsedTime);
+      }
     }
 
     if (state.pointer.inside) {
@@ -1130,6 +1233,38 @@
     }
   }
 
+  function drawMovingBlockers() {
+    for (const blocker of movingBlockers) {
+      ctx.save();
+      ctx.translate(blocker.position.x, blocker.position.y);
+
+      // Outer swirling moon-tide hazard ring
+      ctx.strokeStyle = "rgba(255, 112, 92, 0.72)";
+      ctx.lineWidth = 2.2;
+      ctx.beginPath();
+      ctx.arc(0, 0, blocker.radius, 0, Math.PI * 2);
+      ctx.stroke();
+
+      ctx.fillStyle = "rgba(180, 48, 38, 0.35)";
+      ctx.beginPath();
+      ctx.arc(0, 0, blocker.radius - 3, 0, Math.PI * 2);
+      ctx.fill();
+
+      // Rotating inner eddy vanes
+      ctx.rotate(state.time * 2.4);
+      ctx.strokeStyle = "#ff9a8b";
+      ctx.lineWidth = 2;
+      for (let i = 0; i < 3; i++) {
+        const a = (i * Math.PI * 2) / 3;
+        ctx.beginPath();
+        ctx.arc(0, 0, blocker.radius * 0.55, a, a + 1.1);
+        ctx.stroke();
+      }
+
+      ctx.restore();
+    }
+  }
+
   function drawRipples() {
     for (const r of state.ripples) {
       ctx.save();
@@ -1148,6 +1283,7 @@
     drawInactiveHazards();
     drawBerthZone();
     drawCollectibles();
+    drawMovingBlockers();
     drawRipples();
     drawQuayPier();
     drawAnchorChain();
@@ -1165,12 +1301,15 @@
     requestAnimationFrame(frame);
   }
 
-  updateHud();
+  loadLevel(1);
   if (typeof globalThis !== "undefined") {
     globalThis.__halcyon = {
+      LEVELS,
       state,
       objects,
-      collectibles,
+      get collectibles() { return collectibles; },
+      get movingBlockers() { return movingBlockers; },
+      loadLevel,
       windRope,
       releaseRope,
       resetScene,
