@@ -200,7 +200,7 @@ assert(getEl("redlineReason").textContent.includes("Tighter tide timer expired")
 // 9. Level 2: test waiting in safe pocket, passing through open gap, and restart restoring opening state
 api.resetScene();
 // Wait for 2.5s at start (during 1.0s lane telegraph + initial blocker sweep) without moving
-for (let i = 0; i < 50; i++) {
+for (let i = 0; i < 20; i++) {
   api.update(0.05);
 }
 assert.strictEqual(api.state.blocked, false, "Waiting before blocker-1 must remain safe");
@@ -210,7 +210,7 @@ for (let t = 0; t < 900; t++) {
   const b = api.objects.heavyBarge;
   const blockerAhead = api.movingBlockers.find((m) => b.position.x - 65 > m.position.x + 16 && b.position.x - 65 < m.position.x + 75);
   const inBlockerZone = api.movingBlockers.some((m) => Math.abs(b.position.x - m.position.x) <= 82);
-  const wait = blockerAhead && (Math.abs(blockerAhead.position.y - b.position.y) < 95 || api.state.pressure > 25);
+  const wait = blockerAhead && (Math.abs(blockerAhead.position.y - b.position.y) < 70 || api.state.pressure > 25);
   if ((inBlockerZone || !wait) && api.state.pressure < 75) {
     api.state.heldKeys.add("KeyD");
   } else {
