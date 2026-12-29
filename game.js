@@ -606,10 +606,11 @@
     const sway = Math.sin(state.time * 1.4) * 0.025;
     barge.angle += normalizeAngleDelta(aimAngle + sway - barge.angle) * Math.min(1, dt * 2.5);
 
-    // Update moving blockers (Level 2+) and check sprite-bounds contact
+    // Update moving blockers (Level 2+): mark lane for 1.0s before moving, then check sprite-bounds contact
+    const blockerMoveTime = Math.max(0, state.time - 1.0);
     for (const blocker of movingBlockers) {
       blocker.position.x = blocker.x;
-      blocker.position.y = blocker.baseY + Math.sin(state.time * blocker.speed + blocker.phase) * blocker.ampY;
+      blocker.position.y = blocker.baseY + Math.sin(blockerMoveTime * blocker.speed + blocker.phase) * blocker.ampY;
       if (!state.moored && !state.overpressured && !state.blocked && isBargeTouchingCircle(barge, blocker.position, blocker.radius)) {
         state.blocked = true;
         redlineReasonEl.textContent = "Failure reason: Heavy barge struck a moving moon-tide blocker.";
@@ -1233,6 +1234,42 @@
     }
   }
 
+  function drawBlockerLanes() {
+    const isTelegraphing = state.time < 1.0;
+    for (const blocker of movingBlockers) {
+      const topY = blocker.baseY - blocker.ampY;
+      const bottomY = blocker.baseY + blocker.ampY;
+      const laneW = blocker.radius * 2;
+      const pulse = isTelegraphing ? 0.22 + Math.sin(state.time * 10) * 0.08 : 0.1;
+
+      ctx.save();
+      // Shaded hazard corridor showing full sweep bounds
+      ctx.fillStyle = `rgba(224, 90, 71, ${pulse})`;
+      ctx.fillRect(blocker.x - blocker.radius, topY - blocker.radius, laneW, bottomY - topY + laneW);
+
+      // Dashed center travel track
+      ctx.setLineDash([5, 5]);
+      ctx.strokeStyle = isTelegraphing ? "rgba(255, 148, 128, 0.72)" : "rgba(255, 128, 108, 0.34)";
+      ctx.lineWidth = isTelegraphing ? 2 : 1.4;
+      ctx.beginPath();
+      ctx.moveTo(blocker.x, topY);
+      ctx.lineTo(blocker.x, bottomY);
+      ctx.stroke();
+      ctx.setLineDash([]);
+
+      // Top and bottom lane end-cap markers
+      ctx.strokeStyle = "rgba(255, 138, 120, 0.55)";
+      ctx.lineWidth = 2;
+      for (const capY of [topY - blocker.radius, bottomY + blocker.radius]) {
+        ctx.beginPath();
+        ctx.moveTo(blocker.x - blocker.radius, capY);
+        ctx.lineTo(blocker.x + blocker.radius, capY);
+        ctx.stroke();
+      }
+      ctx.restore();
+    }
+  }
+
   function drawMovingBlockers() {
     for (const blocker of movingBlockers) {
       ctx.save();
@@ -1282,6 +1319,7 @@
     drawBackground();
     drawInactiveHazards();
     drawBerthZone();
+    drawBlockerLanes();
     drawCollectibles();
     drawMovingBlockers();
     drawRipples();
