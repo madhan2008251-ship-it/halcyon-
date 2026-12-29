@@ -17,22 +17,64 @@
   const LOGICAL_H = 540;
   const CRITICAL_REDLINE = 82;
 
-  const CAPSTAN = {
-    x: 189,
-    y: 351,
-    drumRadius: 32,
-    armRadius: 51,
-    nodeRadius: 12,
-    teethCount: 12,
+  // Interactive objects registry: each part defines position, shape, state ("idle" | "selected" | "completed"), and reset
+  const objects = {
+    capstanDrum: {
+      id: "capstanDrum",
+      position: { x: 189, y: 351 },
+      shape: { type: "circle", radius: 32, armRadius: 51, teethCount: 12 },
+      angle: -0.4,
+      toothIndex: 0,
+      pawlKick: 0,
+      state: "idle",
+      reset: { x: 189, y: 351, angle: -0.4, toothIndex: 0, pawlKick: 0, state: "idle" },
+    },
+    capstanNodeA: {
+      id: "capstanNodeA",
+      index: 0,
+      angleOffset: 0,
+      position: { x: 189 + Math.cos(-0.4) * 51, y: 351 + Math.sin(-0.4) * 51 },
+      shape: { type: "circle", radius: 12 },
+      state: "idle",
+      reset: { angleOffset: 0, state: "idle" },
+    },
+    capstanNodeB: {
+      id: "capstanNodeB",
+      index: 1,
+      angleOffset: Math.PI,
+      position: { x: 189 + Math.cos(-0.4 + Math.PI) * 51, y: 351 + Math.sin(-0.4 + Math.PI) * 51 },
+      shape: { type: "circle", radius: 12 },
+      state: "idle",
+      reset: { angleOffset: Math.PI, state: "idle" },
+    },
+    anchorChain: {
+      id: "anchorChain",
+      position: { x: 440, y: 295 },
+      shape: { type: "segment", linkSpacing: 12 },
+      wound: 0,
+      state: "idle",
+      reset: { x: 440, y: 295, wound: 0, state: "idle" },
+    },
+    heavyBarge: {
+      id: "heavyBarge",
+      position: { x: 742, y: 238 },
+      shape: { type: "hull", width: 130, height: 42 },
+      vx: 0,
+      vy: 0,
+      angle: -0.12,
+      state: "idle",
+      reset: { x: 742, y: 238, vx: 0, vy: 0, angle: -0.12, state: "idle" },
+    },
+    mooringBerth: {
+      id: "mooringBerth",
+      position: { x: 342, y: 286 },
+      shape: { type: "circle", radius: 34 },
+      state: "idle",
+      reset: { x: 342, y: 286, state: "idle" },
+    },
   };
 
-  const BERTH = {
-    x: 342,
-    y: 286,
-    radius: 34,
-  };
-
-  const BARGE_START = { x: 742, y: 238 };
+  const capstanNodes = [objects.capstanNodeA, objects.capstanNodeB];
 
   // Receding moon-tide eddy route markers (inactive in introductory layout)
   const INACTIVE_EDDIES = [
@@ -57,21 +99,7 @@
 
   const state = {
     time: 0,
-    capstanAngle: -0.4,
-    ratchetToothIndex: 0,
-    pawlKick: 0,
-    chainWound: 0,
-    barge: {
-      x: BARGE_START.x,
-      y: BARGE_START.y,
-      vx: 0,
-      vy: 0,
-      angle: -0.12,
-    },
-    current: {
-      angle: 0.15,
-      strength: 14,
-    },
+    current: { angle: 0.15, strength: 14 },
     pressure: 0,
     firstSuccess: false,
     hintOpacity: 1,
@@ -89,49 +117,70 @@
     ripples: [],
   };
 
+  function syncNodePositions() {
+    const drum = objects.capstanDrum;
+    for (const node of capstanNodes) {
+      const a = drum.angle + node.angleOffset;
+      node.position.x = drum.position.x + Math.cos(a) * drum.shape.armRadius;
+      node.position.y = drum.position.y + Math.sin(a) * drum.shape.armRadius;
+    }
+  }
+
   function resetScene() {
-    state.capstanAngle = -0.4;
-    state.ratchetToothIndex = 0;
-    state.pawlKick = 0;
-    state.chainWound = 0;
-    state.barge.x = BARGE_START.x;
-    state.barge.y = BARGE_START.y;
-    state.barge.vx = 0;
-    state.barge.vy = 0;
-    state.barge.angle = -0.12;
+    const d = objects.capstanDrum;
+    d.position.x = d.reset.x;
+    d.position.y = d.reset.y;
+    d.angle = d.reset.angle;
+    d.toothIndex = d.reset.toothIndex;
+    d.pawlKick = d.reset.pawlKick;
+    d.state = d.reset.state;
+
+    for (const node of capstanNodes) {
+      node.angleOffset = node.reset.angleOffset;
+      node.state = node.reset.state;
+    }
+    syncNodePositions();
+
+    const c = objects.anchorChain;
+    c.position.x = c.reset.x;
+    c.position.y = c.reset.y;
+    c.wound = c.reset.wound;
+    c.state = c.reset.state;
+
+    const b = objects.heavyBarge;
+    b.position.x = b.reset.x;
+    b.position.y = b.reset.y;
+    b.vx = b.reset.vx;
+    b.vy = b.reset.vy;
+    b.angle = b.reset.angle;
+    b.state = b.reset.state;
+
+    const m = objects.mooringBerth;
+    m.position.x = m.reset.x;
+    m.position.y = m.reset.y;
+    m.state = m.reset.state;
+
     state.pressure = 0;
     state.moored = false;
     state.overpressured = false;
     state.drag.active = false;
     state.drag.nodeIndex = -1;
+    state.hoverNode = -1;
     state.ripples = [];
     victoryBannerEl.classList.add("hidden");
     redlineBannerEl.classList.add("hidden");
     updateHud();
   }
 
-  function getNodePositions() {
-    const nodes = [];
-    for (let i = 0; i < 2; i++) {
-      const a = state.capstanAngle + i * Math.PI;
-      nodes.push({
-        index: i,
-        angle: a,
-        x: CAPSTAN.x + Math.cos(a) * CAPSTAN.armRadius,
-        y: CAPSTAN.y + Math.sin(a) * CAPSTAN.armRadius,
-      });
-    }
-    return nodes;
-  }
-
   function getBargeCleatPos() {
-    const cos = Math.cos(state.barge.angle);
-    const sin = Math.sin(state.barge.angle);
+    const b = objects.heavyBarge;
+    const cos = Math.cos(b.angle);
+    const sin = Math.sin(b.angle);
     const localX = -52;
     const localY = 3;
     return {
-      x: state.barge.x + localX * cos - localY * sin,
-      y: state.barge.y + localX * sin + localY * cos,
+      x: b.position.x + localX * cos - localY * sin,
+      y: b.position.y + localX * sin + localY * cos,
     };
   }
 
@@ -152,18 +201,45 @@
     return delta;
   }
 
+  function updateInteractiveStates() {
+    if (state.moored) {
+      objects.capstanDrum.state = "completed";
+      objects.capstanNodeA.state = "completed";
+      objects.capstanNodeB.state = "completed";
+      objects.anchorChain.state = "completed";
+      objects.heavyBarge.state = "completed";
+      objects.mooringBerth.state = "completed";
+      return;
+    }
+
+    const isDragging = state.drag.active;
+    objects.capstanDrum.state = isDragging ? "selected" : "idle";
+    objects.anchorChain.state = isDragging ? "selected" : "idle";
+    objects.heavyBarge.state = isDragging ? "selected" : "idle";
+    objects.mooringBerth.state = isDragging ? "selected" : "idle";
+
+    for (const node of capstanNodes) {
+      const active = state.drag.nodeIndex === node.index || state.hoverNode === node.index;
+      node.state = active ? "selected" : "idle";
+    }
+  }
+
   function advanceRatchet(radians) {
     if (radians <= 0 || state.moored || state.overpressured) return;
-    state.capstanAngle += radians;
+    const drum = objects.capstanDrum;
+    const chain = objects.anchorChain;
 
-    const toothStep = (Math.PI * 2) / CAPSTAN.teethCount;
-    const newToothIndex = Math.floor((state.capstanAngle + 0.4) / toothStep);
+    drum.angle += radians;
+    syncNodePositions();
 
-    if (newToothIndex > state.ratchetToothIndex) {
-      const teethGained = newToothIndex - state.ratchetToothIndex;
-      state.ratchetToothIndex = newToothIndex;
-      state.pawlKick = 1;
-      state.chainWound = Math.min(1, state.chainWound + teethGained * 0.042);
+    const toothStep = (Math.PI * 2) / drum.shape.teethCount;
+    const newToothIndex = Math.floor((drum.angle + 0.4) / toothStep);
+
+    if (newToothIndex > drum.toothIndex) {
+      const teethGained = newToothIndex - drum.toothIndex;
+      drum.toothIndex = newToothIndex;
+      drum.pawlKick = 1;
+      chain.wound = Math.min(1, chain.wound + teethGained * 0.042);
 
       // Each ratchet adds temporary strain to the central pressure gauge
       state.pressure = Math.min(100, state.pressure + teethGained * 11);
@@ -178,11 +254,10 @@
   }
 
   function findHitNode(pt) {
-    const nodes = getNodePositions();
-    for (const n of nodes) {
-      const dx = pt.x - n.x;
-      const dy = pt.y - n.y;
-      if (Math.hypot(dx, dy) <= CAPSTAN.nodeRadius + 12) {
+    for (const n of capstanNodes) {
+      const dx = pt.x - n.position.x;
+      const dy = pt.y - n.position.y;
+      if (Math.hypot(dx, dy) <= n.shape.radius + 12) {
         return n.index;
       }
     }
@@ -196,13 +271,15 @@
 
     const hit = findHitNode(pt);
     if (hit !== -1) {
+      const drum = objects.capstanDrum;
       state.drag.active = true;
       state.drag.nodeIndex = hit;
-      state.drag.lastPointerAngle = Math.atan2(pt.y - CAPSTAN.y, pt.x - CAPSTAN.x);
+      state.drag.lastPointerAngle = Math.atan2(pt.y - drum.position.y, pt.x - drum.position.x);
       state.drag.accumulatedDelta = 0;
       state.drag.pointerDownPos = pt;
       canvas.classList.add("dragging");
       canvas.setPointerCapture(e.pointerId);
+      updateInteractiveStates();
     }
   });
 
@@ -213,10 +290,12 @@
     if (!state.drag.active) {
       state.hoverNode = findHitNode(pt);
       canvas.style.cursor = state.hoverNode !== -1 ? "grab" : "default";
+      updateInteractiveStates();
       return;
     }
 
-    const angle = Math.atan2(pt.y - CAPSTAN.y, pt.x - CAPSTAN.x);
+    const drum = objects.capstanDrum;
+    const angle = Math.atan2(pt.y - drum.position.y, pt.x - drum.position.x);
     const delta = normalizeAngleDelta(angle - state.drag.lastPointerAngle);
     state.drag.lastPointerAngle = angle;
 
@@ -228,6 +307,8 @@
 
   canvas.addEventListener("pointerleave", () => {
     state.pointer.inside = false;
+    state.hoverNode = -1;
+    updateInteractiveStates();
   });
 
   function endDrag(e) {
@@ -237,7 +318,7 @@
       const pt = toCanvasCoords(e.clientX, e.clientY);
       const dist = Math.hypot(pt.x - state.drag.pointerDownPos.x, pt.y - state.drag.pointerDownPos.y);
       if (dist < 12) {
-        const oneTooth = (Math.PI * 2) / CAPSTAN.teethCount + 0.02;
+        const oneTooth = (Math.PI * 2) / objects.capstanDrum.shape.teethCount + 0.02;
         advanceRatchet(oneTooth);
       }
     }
@@ -245,6 +326,7 @@
     state.drag.active = false;
     state.drag.nodeIndex = -1;
     canvas.classList.remove("dragging");
+    updateInteractiveStates();
   }
 
   canvas.addEventListener("pointerup", endDrag);
@@ -261,13 +343,17 @@
       state.hintOpacity = Math.max(0, state.hintOpacity - dt * 2.8);
     }
 
-    if (state.pawlKick > 0) {
-      state.pawlKick = Math.max(0, state.pawlKick - dt * 6);
+    const drum = objects.capstanDrum;
+    const chain = objects.anchorChain;
+    const barge = objects.heavyBarge;
+    const berth = objects.mooringBerth;
+
+    if (drum.pawlKick > 0) {
+      drum.pawlKick = Math.max(0, drum.pawlKick - dt * 6);
     }
 
-    // Pressure naturally bleeds down when not over-ratcheting
     if (!state.overpressured && !state.moored) {
-      const baseline = state.chainWound * 18;
+      const baseline = chain.wound * 18;
       if (state.pressure > baseline) {
         state.pressure = Math.max(baseline, state.pressure - dt * 24);
       }
@@ -277,40 +363,46 @@
       }
     }
 
-    // Gentle shifting currents in the sheltered cove
     state.current.angle = 0.25 + Math.sin(state.time * 0.45) * 0.35;
     state.current.strength = 12 + Math.sin(state.time * 0.7) * 4;
 
     const curVx = Math.cos(state.current.angle) * state.current.strength;
     const curVy = Math.sin(state.current.angle) * state.current.strength;
 
-    const pathX = BARGE_START.x + (BERTH.x - BARGE_START.x) * state.chainWound;
-    const pathY = BARGE_START.y + (BERTH.y - BARGE_START.y) * state.chainWound;
+    const pathX = barge.reset.x + (berth.position.x - barge.reset.x) * chain.wound;
+    const pathY = barge.reset.y + (berth.position.y - barge.reset.y) * chain.wound;
 
-    const driftScale = 0.45 + (1 - state.chainWound) * 0.55;
+    const driftScale = 0.45 + (1 - chain.wound) * 0.55;
     const targetX = pathX + curVx * 0.65 * driftScale;
     const targetY = pathY + curVy * 0.85 * driftScale;
 
-    const dx = targetX - state.barge.x;
-    const dy = targetY - state.barge.y;
+    const dx = targetX - barge.position.x;
+    const dy = targetY - barge.position.y;
 
-    state.barge.vx += dx * 2.2 * dt;
-    state.barge.vy += dy * 2.2 * dt;
-    state.barge.vx *= Math.pow(0.18, dt);
-    state.barge.vy *= Math.pow(0.18, dt);
+    barge.vx += dx * 2.2 * dt;
+    barge.vy += dy * 2.2 * dt;
+    barge.vx *= Math.pow(0.18, dt);
+    barge.vy *= Math.pow(0.18, dt);
 
-    state.barge.x += state.barge.vx * dt;
-    state.barge.y += state.barge.vy * dt;
+    barge.position.x += barge.vx * dt;
+    barge.position.y += barge.vy * dt;
 
-    const aimAngle = Math.atan2(CAPSTAN.y - state.barge.y, CAPSTAN.x - state.barge.x) + Math.PI;
+    const aimAngle = Math.atan2(drum.position.y - barge.position.y, drum.position.x - barge.position.x) + Math.PI;
     const sway = Math.sin(state.time * 1.4) * 0.025;
-    state.barge.angle += normalizeAngleDelta(aimAngle + sway - state.barge.angle) * Math.min(1, dt * 2.5);
+    barge.angle += normalizeAngleDelta(aimAngle + sway - barge.angle) * Math.min(1, dt * 2.5);
 
-    const distToBerth = Math.hypot(state.barge.x - BERTH.x, state.barge.y - BERTH.y);
-    if (!state.moored && !state.overpressured && state.chainWound >= 0.98 && distToBerth < BERTH.radius + 12) {
+    // Keep chain midpoint updated
+    const cleat = getBargeCleatPos();
+    chain.position.x = (drum.position.x + cleat.x) * 0.5;
+    chain.position.y = (drum.position.y + cleat.y) * 0.5;
+
+    const distToBerth = Math.hypot(barge.position.x - berth.position.x, barge.position.y - berth.position.y);
+    if (!state.moored && !state.overpressured && chain.wound >= 0.98 && distToBerth < berth.shape.radius + 12) {
       state.moored = true;
       victoryBannerEl.classList.remove("hidden");
     }
+
+    updateInteractiveStates();
 
     for (let i = state.ripples.length - 1; i >= 0; i--) {
       const r = state.ripples[i];
@@ -326,13 +418,44 @@
     const pct = Math.round(state.pressure);
     pressureValueEl.textContent = `${pct}%`;
     pressureFillEl.style.width = `${Math.min(100, pct)}%`;
-    distanceValueEl.textContent = `${Math.round(state.chainWound * 100)}%`;
+    distanceValueEl.textContent = `${Math.round(objects.anchorChain.wound * 100)}%`;
 
     if (state.pointer.inside) {
       pointerCoordsEl.textContent = `Pointer: ${Math.round(state.pointer.x)}, ${Math.round(state.pointer.y)} / 960×540`;
     } else {
       pointerCoordsEl.textContent = "Pointer: — / 960×540";
     }
+  }
+
+  // ==================== RENDERING ====================
+  // Distinct state palettes: idle (warm brass), selected (bright white-gold halo), completed (seafoam-emerald locked)
+
+  function getStatePalette(objState) {
+    if (objState === "completed") {
+      return {
+        primary: "#63e2b7",
+        mid: "#33a382",
+        dark: "#174b3d",
+        stroke: "#b8ffea",
+        halo: "rgba(99, 226, 183, 0.34)",
+      };
+    }
+    if (objState === "selected") {
+      return {
+        primary: "#fff7d6",
+        mid: "#ffd269",
+        dark: "#9e6b1e",
+        stroke: "#fff2c2",
+        halo: "rgba(255, 224, 130, 0.42)",
+      };
+    }
+    return {
+      primary: "#f5cc74",
+      mid: "#c78b33",
+      dark: "#6b4818",
+      stroke: "#d9a44a",
+      halo: null,
+    };
   }
 
   function drawBackground() {
@@ -343,7 +466,6 @@
     ctx.fillStyle = waterGrad;
     ctx.fillRect(0, 0, LOGICAL_W, LOGICAL_H);
 
-    // Low-contrast submerged tidepool shelves & pebbles
     for (const tp of TIDEPOOLS) {
       ctx.save();
       ctx.translate(tp.x, tp.y);
@@ -359,7 +481,6 @@
       ctx.ellipse(0, 0, tp.rx * 0.76, tp.ry * 0.74, 0, 0, Math.PI * 2);
       ctx.stroke();
 
-      // Subtle submerged tidepool stones (muted)
       ctx.fillStyle = "rgba(30, 52, 60, 0.45)";
       ctx.beginPath();
       ctx.ellipse(-tp.rx * 0.35, tp.ry * 0.15, 10, 6, 0.2, 0, Math.PI * 2);
@@ -368,7 +489,6 @@
       ctx.restore();
     }
 
-    // Subtle animated water caustics shimmer (low contrast)
     ctx.save();
     ctx.strokeStyle = "rgba(110, 156, 168, 0.06)";
     ctx.lineWidth = 1.2;
@@ -381,7 +501,6 @@
     }
     ctx.restore();
 
-    // Gentle shifting current ribbons
     ctx.save();
     for (let i = 0; i < 6; i++) {
       const baseY = 135 + i * 52;
@@ -405,7 +524,6 @@
     }
     ctx.restore();
 
-    // Sheltered cove rock headlands (muted charcoal-slate)
     for (const rock of COVE_ROCKS) {
       ctx.save();
       ctx.translate(rock.x, rock.y);
@@ -449,21 +567,31 @@
   }
 
   function drawBerthZone() {
-    ctx.save();
-    ctx.translate(BERTH.x, BERTH.y);
+    const berth = objects.mooringBerth;
+    const pal = getStatePalette(berth.state);
 
-    ctx.setLineDash([6, 5]);
-    ctx.strokeStyle = state.moored ? "rgba(232, 179, 84, 0.85)" : "rgba(232, 179, 84, 0.42)";
-    ctx.lineWidth = 2;
+    ctx.save();
+    ctx.translate(berth.position.x, berth.position.y);
+
+    if (pal.halo) {
+      ctx.fillStyle = pal.halo;
+      ctx.beginPath();
+      ctx.arc(0, 0, berth.shape.radius + 6, 0, Math.PI * 2);
+      ctx.fill();
+    }
+
+    ctx.setLineDash(berth.state === "completed" ? [] : [6, 5]);
+    ctx.strokeStyle = berth.state === "idle" ? "rgba(232, 179, 84, 0.45)" : pal.primary;
+    ctx.lineWidth = berth.state === "idle" ? 2 : 2.6;
     ctx.beginPath();
-    ctx.arc(0, 0, BERTH.radius, 0, Math.PI * 2);
+    ctx.arc(0, 0, berth.shape.radius, 0, Math.PI * 2);
     ctx.stroke();
     ctx.setLineDash([]);
 
-    ctx.fillStyle = "rgba(232, 179, 84, 0.78)";
+    ctx.fillStyle = berth.state === "completed" ? pal.primary : "rgba(232, 179, 84, 0.82)";
     ctx.font = "600 10px Segoe UI, sans-serif";
     ctx.textAlign = "center";
-    ctx.fillText("MOORING BERTH", 0, BERTH.radius + 14);
+    ctx.fillText(berth.state === "completed" ? "BERTH LOCKED" : "MOORING BERTH", 0, berth.shape.radius + 14);
     ctx.restore();
   }
 
@@ -509,16 +637,19 @@
   }
 
   function drawAnchorChain() {
+    const drum = objects.capstanDrum;
+    const chain = objects.anchorChain;
+    const pal = getStatePalette(chain.state);
+
     const cleat = getBargeCleatPos();
-    const startX = CAPSTAN.x + 21;
-    const startY = CAPSTAN.y - 9;
+    const startX = drum.position.x + 21;
+    const startY = drum.position.y - 9;
 
     const dx = cleat.x - startX;
     const dy = cleat.y - startY;
     const dist = Math.hypot(dx, dy);
-    const linkSpacing = 12;
-    const links = Math.max(4, Math.floor(dist / linkSpacing));
-    const sag = (1 - state.chainWound) * 26;
+    const links = Math.max(4, Math.floor(dist / chain.shape.linkSpacing));
+    const sag = (1 - chain.wound) * 26;
 
     ctx.save();
     for (let i = 0; i <= links; i++) {
@@ -535,8 +666,8 @@
       ctx.rotate(angle);
 
       ctx.fillStyle = i % 2 === 0 ? "#241d18" : "#382f28";
-      ctx.strokeStyle = i % 2 === 0 ? "#d9a44a" : "#b88a44";
-      ctx.lineWidth = 1.8;
+      ctx.strokeStyle = chain.state === "idle" ? (i % 2 === 0 ? "#d9a44a" : "#b88a44") : pal.primary;
+      ctx.lineWidth = chain.state === "selected" ? 2.2 : 1.8;
       ctx.beginPath();
       ctx.ellipse(0, 0, 6, 3.5, 0, 0, Math.PI * 2);
       ctx.fill();
@@ -547,14 +678,25 @@
   }
 
   function drawBarge() {
+    const barge = objects.heavyBarge;
+    const pal = getStatePalette(barge.state);
+
     ctx.save();
-    ctx.translate(state.barge.x, state.barge.y);
-    ctx.rotate(state.barge.angle);
+    ctx.translate(barge.position.x, barge.position.y);
+    ctx.rotate(barge.angle);
 
     ctx.fillStyle = "rgba(8, 16, 20, 0.45)";
     ctx.beginPath();
     ctx.ellipse(0, 6, 65, 27, 0, 0, Math.PI * 2);
     ctx.fill();
+
+    if (pal.halo) {
+      ctx.strokeStyle = pal.halo;
+      ctx.lineWidth = 6;
+      ctx.beginPath();
+      ctx.ellipse(0, 0, 66, 26, 0, 0, Math.PI * 2);
+      ctx.stroke();
+    }
 
     const hullGrad = ctx.createLinearGradient(-60, -22, 60, 22);
     hullGrad.addColorStop(0, "#b86b35");
@@ -562,8 +704,8 @@
     hullGrad.addColorStop(1, "#6b3818");
 
     ctx.fillStyle = hullGrad;
-    ctx.strokeStyle = "#1c130d";
-    ctx.lineWidth = 2.8;
+    ctx.strokeStyle = barge.state === "idle" ? "#1c130d" : pal.stroke;
+    ctx.lineWidth = barge.state === "idle" ? 2.8 : 3.2;
 
     ctx.beginPath();
     ctx.moveTo(-58, -17);
@@ -593,7 +735,8 @@
     ctx.fillRect(-4, -10, 22, 20);
     ctx.strokeRect(-4, -10, 22, 20);
 
-    ctx.fillStyle = "#e8b354";
+    // Bow cleat
+    ctx.fillStyle = pal.primary;
     ctx.strokeStyle = "#1c140d";
     ctx.lineWidth = 1.5;
     ctx.beginPath();
@@ -602,14 +745,14 @@
     ctx.stroke();
 
     const lanternGrad = ctx.createRadialGradient(40, 0, 2, 40, 0, 17);
-    lanternGrad.addColorStop(0, "rgba(255, 220, 128, 0.95)");
+    lanternGrad.addColorStop(0, barge.state === "completed" ? "rgba(120, 255, 210, 0.95)" : "rgba(255, 220, 128, 0.95)");
     lanternGrad.addColorStop(1, "rgba(255, 190, 70, 0)");
     ctx.fillStyle = lanternGrad;
     ctx.beginPath();
     ctx.arc(40, 0, 17, 0, Math.PI * 2);
     ctx.fill();
 
-    ctx.fillStyle = "#ffe394";
+    ctx.fillStyle = barge.state === "completed" ? "#b8ffea" : "#ffe394";
     ctx.beginPath();
     ctx.arc(40, 0, 3.5, 0, Math.PI * 2);
     ctx.fill();
@@ -618,25 +761,36 @@
   }
 
   function drawCapstan() {
+    const drum = objects.capstanDrum;
+    const drumPal = getStatePalette(drum.state);
+
     ctx.save();
-    ctx.translate(CAPSTAN.x, CAPSTAN.y);
+    ctx.translate(drum.position.x, drum.position.y);
 
     ctx.fillStyle = "rgba(10, 14, 16, 0.55)";
     ctx.beginPath();
-    ctx.arc(3, 5, CAPSTAN.drumRadius + 12, 0, Math.PI * 2);
+    ctx.arc(3, 5, drum.shape.radius + 12, 0, Math.PI * 2);
     ctx.fill();
 
+    if (drumPal.halo) {
+      ctx.strokeStyle = drumPal.halo;
+      ctx.lineWidth = 5;
+      ctx.beginPath();
+      ctx.arc(0, 0, drum.shape.radius + 13, 0, Math.PI * 2);
+      ctx.stroke();
+    }
+
     ctx.save();
-    ctx.rotate(state.capstanAngle);
+    ctx.rotate(drum.angle);
     ctx.fillStyle = "#2b231d";
     ctx.strokeStyle = "#140f0c";
     ctx.lineWidth = 2;
     ctx.beginPath();
-    for (let i = 0; i < CAPSTAN.teethCount; i++) {
-      const a1 = (i / CAPSTAN.teethCount) * Math.PI * 2;
-      const a2 = ((i + 0.55) / CAPSTAN.teethCount) * Math.PI * 2;
-      const rOuter = CAPSTAN.drumRadius + 9;
-      const rInner = CAPSTAN.drumRadius + 2;
+    for (let i = 0; i < drum.shape.teethCount; i++) {
+      const a1 = (i / drum.shape.teethCount) * Math.PI * 2;
+      const a2 = ((i + 0.55) / drum.shape.teethCount) * Math.PI * 2;
+      const rOuter = drum.shape.radius + 9;
+      const rInner = drum.shape.radius + 2;
       if (i === 0) ctx.moveTo(Math.cos(a1) * rOuter, Math.sin(a1) * rOuter);
       else ctx.lineTo(Math.cos(a1) * rOuter, Math.sin(a1) * rOuter);
       ctx.lineTo(Math.cos(a2) * rInner, Math.sin(a2) * rInner);
@@ -645,15 +799,15 @@
     ctx.fill();
     ctx.stroke();
 
-    const drumGrad = ctx.createRadialGradient(-8, -8, 4, 0, 0, CAPSTAN.drumRadius);
-    drumGrad.addColorStop(0, "#f5cc74");
-    drumGrad.addColorStop(0.6, "#c78b33");
-    drumGrad.addColorStop(1, "#6b4818");
+    const drumGrad = ctx.createRadialGradient(-8, -8, 4, 0, 0, drum.shape.radius);
+    drumGrad.addColorStop(0, drumPal.primary);
+    drumGrad.addColorStop(0.6, drumPal.mid);
+    drumGrad.addColorStop(1, drumPal.dark);
     ctx.fillStyle = drumGrad;
     ctx.strokeStyle = "#1c130b";
     ctx.lineWidth = 2.5;
     ctx.beginPath();
-    ctx.arc(0, 0, CAPSTAN.drumRadius, 0, Math.PI * 2);
+    ctx.arc(0, 0, drum.shape.radius, 0, Math.PI * 2);
     ctx.fill();
     ctx.stroke();
 
@@ -661,19 +815,19 @@
     ctx.lineWidth = 8;
     ctx.lineCap = "round";
     ctx.beginPath();
-    ctx.moveTo(-CAPSTAN.armRadius, 0);
-    ctx.lineTo(CAPSTAN.armRadius, 0);
+    ctx.moveTo(-drum.shape.armRadius, 0);
+    ctx.lineTo(drum.shape.armRadius, 0);
     ctx.stroke();
 
-    ctx.strokeStyle = "#d49a42";
+    ctx.strokeStyle = drumPal.mid;
     ctx.lineWidth = 4;
     ctx.beginPath();
-    ctx.moveTo(-CAPSTAN.armRadius, 0);
-    ctx.lineTo(CAPSTAN.armRadius, 0);
+    ctx.moveTo(-drum.shape.armRadius, 0);
+    ctx.lineTo(drum.shape.armRadius, 0);
     ctx.stroke();
 
     ctx.fillStyle = "#261d16";
-    ctx.strokeStyle = "#f2c567";
+    ctx.strokeStyle = drumPal.primary;
     ctx.lineWidth = 2;
     ctx.beginPath();
     ctx.arc(0, 0, 9, 0, Math.PI * 2);
@@ -682,9 +836,9 @@
     ctx.restore();
 
     ctx.save();
-    ctx.translate(-CAPSTAN.drumRadius - 8, -CAPSTAN.drumRadius + 5);
-    ctx.rotate(-0.35 + state.pawlKick * 0.25);
-    ctx.fillStyle = "#e8b354";
+    ctx.translate(-drum.shape.radius - 8, -drum.shape.radius + 5);
+    ctx.rotate(-0.35 + drum.pawlKick * 0.25);
+    ctx.fillStyle = drumPal.primary;
     ctx.strokeStyle = "#1a130d";
     ctx.lineWidth = 1.8;
     ctx.beginPath();
@@ -698,31 +852,42 @@
 
     ctx.restore();
 
-    const nodes = getNodePositions();
-    for (const n of nodes) {
-      const isHovered = state.hoverNode === n.index || state.drag.nodeIndex === n.index;
+    // Draw the two interactive capstan nodes with distinct idle / selected / completed states
+    for (const n of capstanNodes) {
+      const pal = getStatePalette(n.state);
       ctx.save();
-      ctx.translate(n.x, n.y);
+      ctx.translate(n.position.x, n.position.y);
 
-      if (isHovered) {
-        ctx.fillStyle = "rgba(255, 222, 130, 0.28)";
+      if (pal.halo) {
+        ctx.fillStyle = pal.halo;
         ctx.beginPath();
-        ctx.arc(0, 0, CAPSTAN.nodeRadius + 7, 0, Math.PI * 2);
+        ctx.arc(0, 0, n.shape.radius + 8, 0, Math.PI * 2);
         ctx.fill();
       }
 
-      const nodeGrad = ctx.createRadialGradient(-3, -3, 2, 0, 0, CAPSTAN.nodeRadius);
-      nodeGrad.addColorStop(0, "#fff2c8");
-      nodeGrad.addColorStop(0.55, "#ebb34c");
-      nodeGrad.addColorStop(1, "#85581b");
+      const nodeGrad = ctx.createRadialGradient(-3, -3, 2, 0, 0, n.shape.radius);
+      nodeGrad.addColorStop(0, pal.primary);
+      nodeGrad.addColorStop(0.55, pal.mid);
+      nodeGrad.addColorStop(1, pal.dark);
 
       ctx.fillStyle = nodeGrad;
-      ctx.strokeStyle = "#1a120b";
-      ctx.lineWidth = 2.5;
+      ctx.strokeStyle = n.state === "idle" ? "#1a120b" : pal.stroke;
+      ctx.lineWidth = n.state === "idle" ? 2.5 : 3;
       ctx.beginPath();
-      ctx.arc(0, 0, CAPSTAN.nodeRadius, 0, Math.PI * 2);
+      ctx.arc(0, 0, n.shape.radius, 0, Math.PI * 2);
       ctx.fill();
       ctx.stroke();
+
+      if (n.state === "completed") {
+        ctx.strokeStyle = "#0e2b22";
+        ctx.lineWidth = 2.2;
+        ctx.beginPath();
+        ctx.moveTo(-4, 0);
+        ctx.lineTo(-1, 3.5);
+        ctx.lineTo(5, -3.5);
+        ctx.stroke();
+      }
+
       ctx.restore();
     }
   }
@@ -730,8 +895,7 @@
   function drawFirstInteractionHint() {
     if (state.hintOpacity <= 0.01) return;
 
-    const nodes = getNodePositions();
-    const targetNode = nodes[0];
+    const targetNode = capstanNodes[0];
     const pulse = 1 + Math.sin(state.time * 4.5) * 0.14;
 
     ctx.save();
@@ -740,11 +904,11 @@
     ctx.strokeStyle = "#ffe08a";
     ctx.lineWidth = 2;
     ctx.beginPath();
-    ctx.arc(targetNode.x, targetNode.y, (CAPSTAN.nodeRadius + 8) * pulse, 0, Math.PI * 2);
+    ctx.arc(targetNode.position.x, targetNode.position.y, (targetNode.shape.radius + 8) * pulse, 0, Math.PI * 2);
     ctx.stroke();
 
-    const boxX = targetNode.x + 22;
-    const boxY = targetNode.y - 40;
+    const boxX = targetNode.position.x + 22;
+    const boxY = targetNode.position.y - 40;
     const boxW = 196;
     const boxH = 30;
 
