@@ -47,7 +47,7 @@
       eddyStatus: "Active Blockers",
       timeLimit: 45, // Tighter timing: 45s before moon-tide eddies seal the route
       redline: 76,
-      pressureDecay: 32,
+      pressureDecay: 38,
       currentStrength: 20,
       collectibles: [
         { id: "l2-data-1", label: "Eddy Buoy α", position: { x: 650, y: 249 }, radius: 19, collected: false, reset: { collected: false } },
@@ -56,8 +56,8 @@
         { id: "l2-data-4", label: "Berth Beacon δ", position: { x: 410, y: 278 }, radius: 19, collected: false, reset: { collected: false } },
       ],
       movingBlockers: [
-        { id: "blocker-1", x: 625, baseY: 252, ampY: 120, speed: 0.65, phase: 0, radius: 16, position: { x: 625, y: 252 } },
-        { id: "blocker-2", x: 435, baseY: 274, ampY: 120, speed: 0.72, phase: Math.PI, radius: 16, position: { x: 435, y: 274 } },
+        { id: "blocker-1", x: 635, baseY: 251, ampY: 125, speed: 0.5, phase: 0, radius: 16, position: { x: 635, y: 251 } },
+        { id: "blocker-2", x: 460, baseY: 271, ampY: 125, speed: 0.48, phase: Math.PI, radius: 16, position: { x: 460, y: 271 } },
       ],
     },
   };
