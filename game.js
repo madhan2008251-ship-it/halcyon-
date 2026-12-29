@@ -189,6 +189,25 @@
     updateHud();
   }
 
+  // Oriented sprite-bounds contact check (barge hull rect vs circle)
+  function isBargeTouchingCircle(barge, circlePos, circleRadius) {
+    const dx = circlePos.x - barge.position.x;
+    const dy = circlePos.y - barge.position.y;
+    const cos = Math.cos(-barge.angle);
+    const sin = Math.sin(-barge.angle);
+    const localX = dx * cos - dy * sin;
+    const localY = dx * sin + dy * cos;
+
+    const halfW = barge.shape.width * 0.5;
+    const halfH = barge.shape.height * 0.5;
+    const clampedX = Math.max(-halfW, Math.min(halfW, localX));
+    const clampedY = Math.max(-halfH, Math.min(halfH, localY));
+
+    const distX = localX - clampedX;
+    const distY = localY - clampedY;
+    return distX * distX + distY * distY <= circleRadius * circleRadius;
+  }
+
   function getBargeCleatPos() {
     const b = objects.heavyBarge;
     const cos = Math.cos(b.angle);
@@ -493,15 +512,12 @@
     chain.position.x = (drum.position.x + cleat.x) * 0.5;
     chain.position.y = (drum.position.y + cleat.y) * 0.5;
 
-    // Level 1 mechanic: collect scientific data once per unique id when barge enters range
-    if (!state.overpressured) {
+    // Level 1 mechanic: collect scientific data once per unique id using exact barge sprite bounds
+    if (!state.overpressured && !state.moored) {
       for (const item of collectibles) {
-        if (!item.collected) {
-          const d = Math.hypot(barge.position.x - item.position.x, barge.position.y - item.position.y);
-          if (d <= item.radius + 36) {
-            item.collected = true;
-            state.ripples.push({ x: item.position.x, y: item.position.y, r: 8, alpha: 0.75 });
-          }
+        if (item.collected === false && isBargeTouchingCircle(barge, item.position, item.radius)) {
+          item.collected = true;
+          state.ripples.push({ x: item.position.x, y: item.position.y, r: 8, alpha: 0.75 });
         }
       }
     }
@@ -1120,5 +1136,22 @@
   }
 
   updateHud();
-  requestAnimationFrame(frame);
+  if (typeof globalThis !== "undefined") {
+    globalThis.__halcyon = {
+      state,
+      objects,
+      collectibles,
+      windRope,
+      releaseRope,
+      resetScene,
+      clearHeldInputs,
+      toCanvasCoords,
+      findHitNode,
+      isBargeTouchingCircle,
+      update,
+    };
+  }
+  if (typeof requestAnimationFrame === "function") {
+    requestAnimationFrame(frame);
+  }
 })();
