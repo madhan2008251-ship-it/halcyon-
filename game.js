@@ -2,52 +2,57 @@
   const canvas = document.getElementById("gameCanvas");
   const ctx = canvas.getContext("2d");
 
-  const tensionValueEl = document.getElementById("tensionValue");
+  const pressureValueEl = document.getElementById("pressureValue");
+  const pressureFillEl = document.getElementById("pressureFill");
   const distanceValueEl = document.getElementById("distanceValue");
+  const pointerCoordsEl = document.getElementById("pointerCoords");
   const victoryBannerEl = document.getElementById("victoryBanner");
-  const resetBtn = document.getElementById("resetBtn");
+  const redlineBannerEl = document.getElementById("redlineBanner");
+  const retryBtn = document.getElementById("retryBtn");
   const replayBtn = document.getElementById("replayBtn");
+  const retryDangerBtn = document.getElementById("retryDangerBtn");
 
-  const LOGICAL_W = 1280;
-  const LOGICAL_H = 720;
+  // 960 x 540 logical canvas dimensions
+  const LOGICAL_W = 960;
+  const LOGICAL_H = 540;
+  const CRITICAL_REDLINE = 82;
 
   const CAPSTAN = {
-    x: 252,
-    y: 468,
-    drumRadius: 42,
-    armRadius: 68,
-    nodeRadius: 15,
+    x: 189,
+    y: 351,
+    drumRadius: 32,
+    armRadius: 51,
+    nodeRadius: 12,
     teethCount: 12,
   };
 
   const BERTH = {
-    x: 455,
-    y: 382,
-    radius: 44,
+    x: 342,
+    y: 286,
+    radius: 34,
   };
 
-  const BARGE_START = { x: 990, y: 318 };
+  const BARGE_START = { x: 742, y: 238 };
 
-  // Dormant later hazards (kept completely inactive in Step 03)
+  // Receding moon-tide eddy route markers (inactive in introductory layout)
   const INACTIVE_EDDIES = [
-    { x: 1090, y: 155, r: 58, label: "Moon-Tide Eddy (Inactive)" },
-    { x: 1125, y: 545, r: 68, label: "Moon-Tide Eddy (Inactive)" },
+    { x: 818, y: 116, r: 44 },
+    { x: 844, y: 408, r: 52 },
   ];
 
-  // Static tidepool & rock geometry for the sheltered cove background
   const TIDEPOOLS = [
-    { x: 185, y: 175, rx: 95, ry: 52, rot: -0.2 },
-    { x: 520, y: 135, rx: 120, ry: 46, rot: 0.14 },
-    { x: 865, y: 590, rx: 135, ry: 58, rot: -0.1 },
-    { x: 585, y: 615, rx: 88, ry: 40, rot: 0.25 },
+    { x: 138, y: 132, rx: 72, ry: 39, rot: -0.2 },
+    { x: 390, y: 102, rx: 90, ry: 35, rot: 0.14 },
+    { x: 648, y: 442, rx: 102, ry: 44, rot: -0.1 },
+    { x: 438, y: 462, rx: 66, ry: 30, rot: 0.25 },
   ];
 
   const COVE_ROCKS = [
-    { x: 85, y: 110, pts: [[-90, -80], [95, -95], [140, -25], [85, 45], [-25, 65], [-95, 15]] },
-    { x: 430, y: 65, pts: [[-130, -70], [115, -75], [170, -10], [70, 35], [-85, 25]] },
-    { x: 1190, y: 95, pts: [[-105, -95], [100, -95], [110, 75], [15, 95], [-85, 35]] },
-    { x: 1185, y: 645, pts: [[-115, -20], [35, -70], [110, -45], [115, 90], [-125, 90]] },
-    { x: 145, y: 660, pts: [[-150, -55], [75, -45], [145, 25], [135, 80], [-150, 80]] },
+    { x: 64, y: 82, pts: [[-68, -60], [72, -72], [105, -18], [64, 34], [-18, 48], [-72, 12]] },
+    { x: 322, y: 48, pts: [[-98, -52], [86, -56], [128, -8], [52, 26], [-64, 18]] },
+    { x: 892, y: 72, pts: [[-78, -72], [75, -72], [82, 56], [12, 72], [-64, 26]] },
+    { x: 888, y: 484, pts: [[-86, -15], [26, -52], [82, -34], [86, 68], [-94, 68]] },
+    { x: 108, y: 495, pts: [[-112, -42], [56, -34], [108, 18], [102, 60], [-112, 60]] },
   ];
 
   const state = {
@@ -55,23 +60,23 @@
     capstanAngle: -0.4,
     ratchetToothIndex: 0,
     pawlKick: 0,
-    chainWound: 0, // 0..1 progress of chain hauled
+    chainWound: 0,
     barge: {
       x: BARGE_START.x,
       y: BARGE_START.y,
       vx: 0,
       vy: 0,
       angle: -0.12,
-      bobPhase: 0,
     },
     current: {
       angle: 0.15,
-      strength: 18,
+      strength: 14,
     },
-    tension: 0,
+    pressure: 0,
     firstSuccess: false,
     hintOpacity: 1,
     moored: false,
+    overpressured: false,
     drag: {
       active: false,
       nodeIndex: -1,
@@ -80,6 +85,7 @@
       pointerDownPos: null,
     },
     hoverNode: -1,
+    pointer: { x: 0, y: 0, inside: false },
     ripples: [],
   };
 
@@ -93,15 +99,14 @@
     state.barge.vx = 0;
     state.barge.vy = 0;
     state.barge.angle = -0.12;
-    state.tension = 0;
+    state.pressure = 0;
     state.moored = false;
+    state.overpressured = false;
     state.drag.active = false;
     state.drag.nodeIndex = -1;
     state.ripples = [];
-    // Keep hint dismissed if the user already learned it, or reset on full reset?
-    // Resetting puts the scene back to initial state; if they click Reset/Haul Again after victory,
-    // keep firstSuccess if already learned so it doesn't nag.
     victoryBannerEl.classList.add("hidden");
+    redlineBannerEl.classList.add("hidden");
     updateHud();
   }
 
@@ -122,19 +127,22 @@
   function getBargeCleatPos() {
     const cos = Math.cos(state.barge.angle);
     const sin = Math.sin(state.barge.angle);
-    const localX = -68;
-    const localY = 4;
+    const localX = -52;
+    const localY = 3;
     return {
       x: state.barge.x + localX * cos - localY * sin,
       y: state.barge.y + localX * sin + localY * cos,
     };
   }
 
+  // Map client pointer coordinates to 960 x 540 logical canvas space
   function toCanvasCoords(clientX, clientY) {
     const rect = canvas.getBoundingClientRect();
+    const scaleX = LOGICAL_W / rect.width;
+    const scaleY = LOGICAL_H / rect.height;
     return {
-      x: ((clientX - rect.left) / rect.width) * LOGICAL_W,
-      y: ((clientY - rect.top) / rect.height) * LOGICAL_H,
+      x: Math.max(0, Math.min(LOGICAL_W, (clientX - rect.left) * scaleX)),
+      y: Math.max(0, Math.min(LOGICAL_H, (clientY - rect.top) * scaleY)),
     };
   }
 
@@ -145,7 +153,7 @@
   }
 
   function advanceRatchet(radians) {
-    if (radians <= 0 || state.moored) return;
+    if (radians <= 0 || state.moored || state.overpressured) return;
     state.capstanAngle += radians;
 
     const toothStep = (Math.PI * 2) / CAPSTAN.teethCount;
@@ -155,18 +163,17 @@
       const teethGained = newToothIndex - state.ratchetToothIndex;
       state.ratchetToothIndex = newToothIndex;
       state.pawlKick = 1;
-
-      // Each tooth hauls a steady amount of chain
       state.chainWound = Math.min(1, state.chainWound + teethGained * 0.042);
 
-      // Mark first interaction complete and remove hint
+      // Each ratchet adds temporary strain to the central pressure gauge
+      state.pressure = Math.min(100, state.pressure + teethGained * 11);
+
       if (!state.firstSuccess) {
         state.firstSuccess = true;
       }
 
-      // Add a subtle water ripple around the barge bow
       const cleat = getBargeCleatPos();
-      state.ripples.push({ x: cleat.x, y: cleat.y, r: 8, alpha: 0.55 });
+      state.ripples.push({ x: cleat.x, y: cleat.y, r: 6, alpha: 0.55 });
     }
   }
 
@@ -175,7 +182,7 @@
     for (const n of nodes) {
       const dx = pt.x - n.x;
       const dy = pt.y - n.y;
-      if (Math.hypot(dx, dy) <= CAPSTAN.nodeRadius + 14) {
+      if (Math.hypot(dx, dy) <= CAPSTAN.nodeRadius + 12) {
         return n.index;
       }
     }
@@ -183,8 +190,10 @@
   }
 
   canvas.addEventListener("pointerdown", (e) => {
-    if (state.moored) return;
     const pt = toCanvasCoords(e.clientX, e.clientY);
+    state.pointer = { x: pt.x, y: pt.y, inside: true };
+    if (state.moored || state.overpressured) return;
+
     const hit = findHitNode(pt);
     if (hit !== -1) {
       state.drag.active = true;
@@ -199,6 +208,8 @@
 
   canvas.addEventListener("pointermove", (e) => {
     const pt = toCanvasCoords(e.clientX, e.clientY);
+    state.pointer = { x: pt.x, y: pt.y, inside: true };
+
     if (!state.drag.active) {
       state.hoverNode = findHitNode(pt);
       canvas.style.cursor = state.hoverNode !== -1 ? "grab" : "default";
@@ -209,21 +220,23 @@
     const delta = normalizeAngleDelta(angle - state.drag.lastPointerAngle);
     state.drag.lastPointerAngle = angle;
 
-    // Only allow clockwise winding; ratchet pawl blocks reverse unwinding
     if (delta > 0) {
       state.drag.accumulatedDelta += delta;
       advanceRatchet(delta);
     }
   });
 
+  canvas.addEventListener("pointerleave", () => {
+    state.pointer.inside = false;
+  });
+
   function endDrag(e) {
     if (!state.drag.active) return;
 
-    // Support simple click/tap on a node to ratchet one tooth forward
     if (state.drag.accumulatedDelta < 0.12 && state.drag.pointerDownPos) {
       const pt = toCanvasCoords(e.clientX, e.clientY);
       const dist = Math.hypot(pt.x - state.drag.pointerDownPos.x, pt.y - state.drag.pointerDownPos.y);
-      if (dist < 14) {
+      if (dist < 12) {
         const oneTooth = (Math.PI * 2) / CAPSTAN.teethCount + 0.02;
         advanceRatchet(oneTooth);
       }
@@ -237,13 +250,13 @@
   canvas.addEventListener("pointerup", endDrag);
   canvas.addEventListener("pointercancel", endDrag);
 
-  resetBtn.addEventListener("click", resetScene);
+  retryBtn.addEventListener("click", resetScene);
   replayBtn.addEventListener("click", resetScene);
+  retryDangerBtn.addEventListener("click", resetScene);
 
   function update(dt) {
     state.time += dt;
 
-    // Smoothly fade out hint after first successful ratchet
     if (state.firstSuccess && state.hintOpacity > 0) {
       state.hintOpacity = Math.max(0, state.hintOpacity - dt * 2.8);
     }
@@ -252,18 +265,28 @@
       state.pawlKick = Math.max(0, state.pawlKick - dt * 6);
     }
 
-    // Gentle shifting currents in the sheltered cove (no active eddies)
+    // Pressure naturally bleeds down when not over-ratcheting
+    if (!state.overpressured && !state.moored) {
+      const baseline = state.chainWound * 18;
+      if (state.pressure > baseline) {
+        state.pressure = Math.max(baseline, state.pressure - dt * 24);
+      }
+      if (state.pressure >= CRITICAL_REDLINE) {
+        state.overpressured = true;
+        redlineBannerEl.classList.remove("hidden");
+      }
+    }
+
+    // Gentle shifting currents in the sheltered cove
     state.current.angle = 0.25 + Math.sin(state.time * 0.45) * 0.35;
-    state.current.strength = 16 + Math.sin(state.time * 0.7) * 5;
+    state.current.strength = 12 + Math.sin(state.time * 0.7) * 4;
 
     const curVx = Math.cos(state.current.angle) * state.current.strength;
     const curVy = Math.sin(state.current.angle) * state.current.strength;
 
-    // Target barge position along the haul path based on chainWound
     const pathX = BARGE_START.x + (BERTH.x - BARGE_START.x) * state.chainWound;
     const pathY = BARGE_START.y + (BERTH.y - BARGE_START.y) * state.chainWound;
 
-    // Subtle current drift offset restrained by chain tension
     const driftScale = 0.45 + (1 - state.chainWound) * 0.55;
     const targetX = pathX + curVx * 0.65 * driftScale;
     const targetY = pathY + curVy * 0.85 * driftScale;
@@ -271,7 +294,6 @@
     const dx = targetX - state.barge.x;
     const dy = targetY - state.barge.y;
 
-    // Heavy barge inertia
     state.barge.vx += dx * 2.2 * dt;
     state.barge.vy += dy * 2.2 * dt;
     state.barge.vx *= Math.pow(0.18, dt);
@@ -280,25 +302,19 @@
     state.barge.x += state.barge.vx * dt;
     state.barge.y += state.barge.vy * dt;
 
-    // Orient barge gently toward the capstan + subtle water sway
     const aimAngle = Math.atan2(CAPSTAN.y - state.barge.y, CAPSTAN.x - state.barge.x) + Math.PI;
     const sway = Math.sin(state.time * 1.4) * 0.025;
     state.barge.angle += normalizeAngleDelta(aimAngle + sway - state.barge.angle) * Math.min(1, dt * 2.5);
 
-    // Compute chain tension for visual feedback & HUD
     const distToBerth = Math.hypot(state.barge.x - BERTH.x, state.barge.y - BERTH.y);
-    const pullFactor = Math.min(1, Math.hypot(dx, dy) / 28);
-    state.tension = Math.min(100, Math.round((state.chainWound * 55 + pullFactor * 45)));
-
-    if (!state.moored && state.chainWound >= 0.98 && distToBerth < BERTH.radius + 14) {
+    if (!state.moored && !state.overpressured && state.chainWound >= 0.98 && distToBerth < BERTH.radius + 12) {
       state.moored = true;
       victoryBannerEl.classList.remove("hidden");
     }
 
-    // Update water ripples
     for (let i = state.ripples.length - 1; i >= 0; i--) {
       const r = state.ripples[i];
-      r.r += dt * 36;
+      r.r += dt * 28;
       r.alpha -= dt * 0.55;
       if (r.alpha <= 0) state.ripples.splice(i, 1);
     }
@@ -307,18 +323,19 @@
   }
 
   function updateHud() {
-    tensionValueEl.textContent = `${state.tension}%`;
+    const pct = Math.round(state.pressure);
+    pressureValueEl.textContent = `${pct}%`;
+    pressureFillEl.style.width = `${Math.min(100, pct)}%`;
     distanceValueEl.textContent = `${Math.round(state.chainWound * 100)}%`;
+
+    if (state.pointer.inside) {
+      pointerCoordsEl.textContent = `Pointer: ${Math.round(state.pointer.x)}, ${Math.round(state.pointer.y)} / 960×540`;
+    } else {
+      pointerCoordsEl.textContent = "Pointer: — / 960×540";
+    }
   }
 
-  // ==================== RENDERING ====================
-  // Visual hierarchy:
-  // 1. Background (muted, low-contrast cool slate/teal cove & tidepools)
-  // 2. Inactive later hazards (faint, dormant moon-tide eddy rings)
-  // 3. Usable foreground objects (high-contrast warm brass capstan, iron chain, timber barge)
-
   function drawBackground() {
-    // Deep sheltered cove water gradient
     const waterGrad = ctx.createLinearGradient(0, 0, LOGICAL_W, LOGICAL_H);
     waterGrad.addColorStop(0, "#15262e");
     waterGrad.addColorStop(0.55, "#1b333d");
@@ -326,7 +343,6 @@
     ctx.fillStyle = waterGrad;
     ctx.fillRect(0, 0, LOGICAL_W, LOGICAL_H);
 
-    // Soft submerged tidepool shelves (low contrast)
     for (const tp of TIDEPOOLS) {
       ctx.save();
       ctx.translate(tp.x, tp.y);
@@ -337,44 +353,42 @@
       ctx.fill();
 
       ctx.strokeStyle = "rgba(92, 134, 146, 0.16)";
-      ctx.lineWidth = 2;
+      ctx.lineWidth = 1.5;
       ctx.beginPath();
       ctx.ellipse(0, 0, tp.rx * 0.76, tp.ry * 0.74, 0, 0, Math.PI * 2);
       ctx.stroke();
       ctx.restore();
     }
 
-    // Gentle shifting current ribbons (readable but low-contrast)
     ctx.save();
-    for (let i = 0; i < 7; i++) {
-      const baseY = 180 + i * 68;
-      const offset = ((state.time * 28 + i * 190) % (LOGICAL_W + 240)) - 120;
-      const curSlope = Math.sin(state.current.angle) * 26;
+    for (let i = 0; i < 6; i++) {
+      const baseY = 135 + i * 52;
+      const offset = ((state.time * 22 + i * 155) % (LOGICAL_W + 180)) - 90;
+      const curSlope = Math.sin(state.current.angle) * 20;
 
       ctx.strokeStyle = "rgba(130, 178, 188, 0.12)";
-      ctx.lineWidth = 2.5;
+      ctx.lineWidth = 2;
       ctx.lineCap = "round";
       ctx.beginPath();
       ctx.moveTo(offset, baseY);
       ctx.bezierCurveTo(
-        offset + 55,
-        baseY + curSlope * 0.5 + Math.sin(state.time + i) * 6,
-        offset + 115,
-        baseY + curSlope * 0.9 - Math.cos(state.time + i) * 6,
-        offset + 175,
+        offset + 42,
+        baseY + curSlope * 0.5 + Math.sin(state.time + i) * 5,
+        offset + 88,
+        baseY + curSlope * 0.9 - Math.cos(state.time + i) * 5,
+        offset + 134,
         baseY + curSlope
       );
       ctx.stroke();
     }
     ctx.restore();
 
-    // Sheltered cove rock headlands (muted charcoal-slate)
     for (const rock of COVE_ROCKS) {
       ctx.save();
       ctx.translate(rock.x, rock.y);
       ctx.fillStyle = "#1c272c";
       ctx.strokeStyle = "#29383f";
-      ctx.lineWidth = 2;
+      ctx.lineWidth = 1.5;
       ctx.beginPath();
       rock.pts.forEach(([px, py], idx) => {
         if (idx === 0) ctx.moveTo(px, py);
@@ -388,12 +402,11 @@
   }
 
   function drawInactiveHazards() {
-    // Receding moon-tide eddies are kept INACTIVE in Step 03
     for (const eddy of INACTIVE_EDDIES) {
       ctx.save();
       ctx.translate(eddy.x, eddy.y);
-      ctx.setLineDash([6, 8]);
-      ctx.strokeStyle = "rgba(116, 152, 164, 0.22)";
+      ctx.setLineDash([5, 7]);
+      ctx.strokeStyle = "rgba(116, 152, 164, 0.24)";
       ctx.lineWidth = 1.5;
       ctx.beginPath();
       ctx.arc(0, 0, eddy.r, 0, Math.PI * 2);
@@ -404,10 +417,10 @@
       ctx.stroke();
       ctx.setLineDash([]);
 
-      ctx.fillStyle = "rgba(138, 165, 173, 0.42)";
-      ctx.font = "600 11px Segoe UI, sans-serif";
+      ctx.fillStyle = "rgba(138, 165, 173, 0.45)";
+      ctx.font = "600 10px Segoe UI, sans-serif";
       ctx.textAlign = "center";
-      ctx.fillText("DORMANT EDDY", 0, eddy.r + 16);
+      ctx.fillText("DORMANT EDDY", 0, eddy.r + 14);
       ctx.restore();
     }
   }
@@ -416,60 +429,56 @@
     ctx.save();
     ctx.translate(BERTH.x, BERTH.y);
 
-    // Subtle mooring ring in water
-    ctx.setLineDash([8, 6]);
-    ctx.strokeStyle = state.moored ? "rgba(232, 179, 84, 0.8)" : "rgba(232, 179, 84, 0.38)";
+    ctx.setLineDash([6, 5]);
+    ctx.strokeStyle = state.moored ? "rgba(232, 179, 84, 0.85)" : "rgba(232, 179, 84, 0.42)";
     ctx.lineWidth = 2;
     ctx.beginPath();
     ctx.arc(0, 0, BERTH.radius, 0, Math.PI * 2);
     ctx.stroke();
     ctx.setLineDash([]);
 
-    ctx.fillStyle = "rgba(232, 179, 84, 0.72)";
-    ctx.font = "600 11px Segoe UI, sans-serif";
+    ctx.fillStyle = "rgba(232, 179, 84, 0.78)";
+    ctx.font = "600 10px Segoe UI, sans-serif";
     ctx.textAlign = "center";
-    ctx.fillText("MOORING BERTH", 0, BERTH.radius + 18);
+    ctx.fillText("MOORING BERTH", 0, BERTH.radius + 14);
     ctx.restore();
   }
 
   function drawQuayPier() {
     ctx.save();
-    // Stone & timber quay at bottom-left supporting the capstan
-    const quayGrad = ctx.createLinearGradient(80, 390, 360, 580);
+    const quayGrad = ctx.createLinearGradient(60, 292, 270, 435);
     quayGrad.addColorStop(0, "#4e4438");
     quayGrad.addColorStop(1, "#322b23");
 
     ctx.fillStyle = quayGrad;
     ctx.strokeStyle = "#191510";
-    ctx.lineWidth = 3;
+    ctx.lineWidth = 2.5;
 
     ctx.beginPath();
-    ctx.moveTo(60, 410);
-    ctx.lineTo(318, 398);
-    ctx.lineTo(342, 430);
-    ctx.lineTo(328, 560);
-    ctx.lineTo(60, 595);
+    ctx.moveTo(45, 308);
+    ctx.lineTo(238, 298);
+    ctx.lineTo(256, 322);
+    ctx.lineTo(246, 420);
+    ctx.lineTo(45, 446);
     ctx.closePath();
     ctx.fill();
     ctx.stroke();
 
-    // Timber plank lines for high-contrast foreground texture
     ctx.strokeStyle = "rgba(25, 20, 15, 0.45)";
-    ctx.lineWidth = 2;
-    for (let y = 425; y <= 555; y += 26) {
+    ctx.lineWidth = 1.5;
+    for (let y = 320; y <= 415; y += 20) {
       ctx.beginPath();
-      ctx.moveTo(75, y);
-      ctx.lineTo(322, y - 6);
+      ctx.moveTo(56, y);
+      ctx.lineTo(242, y - 5);
       ctx.stroke();
     }
 
-    // Quay mooring bollards
-    for (const [bx, by] of [[305, 422], [300, 535]]) {
+    for (const [bx, by] of [[228, 316], [225, 402]]) {
       ctx.fillStyle = "#26201c";
       ctx.strokeStyle = "#8d7962";
-      ctx.lineWidth = 2;
+      ctx.lineWidth = 1.5;
       ctx.beginPath();
-      ctx.arc(bx, by, 10, 0, Math.PI * 2);
+      ctx.arc(bx, by, 7.5, 0, Math.PI * 2);
       ctx.fill();
       ctx.stroke();
     }
@@ -478,17 +487,15 @@
 
   function drawAnchorChain() {
     const cleat = getBargeCleatPos();
-    const startX = CAPSTAN.x + 28;
-    const startY = CAPSTAN.y - 12;
+    const startX = CAPSTAN.x + 21;
+    const startY = CAPSTAN.y - 9;
 
     const dx = cleat.x - startX;
     const dy = cleat.y - startY;
     const dist = Math.hypot(dx, dy);
-    const linkSpacing = 16;
+    const linkSpacing = 12;
     const links = Math.max(4, Math.floor(dist / linkSpacing));
-
-    // Catenary sag decreases as chain is wound
-    const sag = (1 - state.chainWound) * 34;
+    const sag = (1 - state.chainWound) * 26;
 
     ctx.save();
     for (let i = 0; i <= links; i++) {
@@ -504,12 +511,11 @@
       ctx.translate(lx, ly);
       ctx.rotate(angle);
 
-      // High-contrast forged chain link
       ctx.fillStyle = i % 2 === 0 ? "#241d18" : "#382f28";
       ctx.strokeStyle = i % 2 === 0 ? "#d9a44a" : "#b88a44";
-      ctx.lineWidth = 2.2;
+      ctx.lineWidth = 1.8;
       ctx.beginPath();
-      ctx.ellipse(0, 0, 8, 4.5, 0, 0, Math.PI * 2);
+      ctx.ellipse(0, 0, 6, 3.5, 0, 0, Math.PI * 2);
       ctx.fill();
       ctx.stroke();
       ctx.restore();
@@ -522,73 +528,67 @@
     ctx.translate(state.barge.x, state.barge.y);
     ctx.rotate(state.barge.angle);
 
-    // Water shadow / hull wake
     ctx.fillStyle = "rgba(8, 16, 20, 0.45)";
     ctx.beginPath();
-    ctx.ellipse(0, 8, 86, 36, 0, 0, Math.PI * 2);
+    ctx.ellipse(0, 6, 65, 27, 0, 0, Math.PI * 2);
     ctx.fill();
 
-    // Heavy timber barge hull (high-contrast warm wood & dark iron trim)
-    const hullGrad = ctx.createLinearGradient(-80, -30, 80, 30);
+    const hullGrad = ctx.createLinearGradient(-60, -22, 60, 22);
     hullGrad.addColorStop(0, "#b86b35");
     hullGrad.addColorStop(0.5, "#945125");
     hullGrad.addColorStop(1, "#6b3818");
 
     ctx.fillStyle = hullGrad;
     ctx.strokeStyle = "#1c130d";
-    ctx.lineWidth = 3.5;
+    ctx.lineWidth = 2.8;
 
     ctx.beginPath();
-    ctx.moveTo(-78, -22);
-    ctx.lineTo(54, -28);
-    ctx.quadraticCurveTo(86, 0, 54, 28);
-    ctx.lineTo(-78, 22);
-    ctx.quadraticCurveTo(-88, 0, -78, -22);
+    ctx.moveTo(-58, -17);
+    ctx.lineTo(40, -21);
+    ctx.quadraticCurveTo(64, 0, 40, 21);
+    ctx.lineTo(-58, 17);
+    ctx.quadraticCurveTo(-66, 0, -58, -17);
     ctx.closePath();
     ctx.fill();
     ctx.stroke();
 
-    // Deck planking
     ctx.fillStyle = "#7a4420";
     ctx.strokeStyle = "#2b1c12";
-    ctx.lineWidth = 2;
+    ctx.lineWidth = 1.5;
     ctx.beginPath();
-    ctx.roundRect(-62, -18, 108, 36, 6);
+    ctx.roundRect(-46, -13, 80, 26, 4);
     ctx.fill();
     ctx.stroke();
 
-    // Cargo crates & strapped barrel
     ctx.fillStyle = "#c98c4b";
     ctx.strokeStyle = "#23170f";
-    ctx.lineWidth = 2;
-    ctx.fillRect(-38, -12, 26, 24);
-    ctx.strokeRect(-38, -12, 26, 24);
+    ctx.lineWidth = 1.5;
+    ctx.fillRect(-28, -9, 20, 18);
+    ctx.strokeRect(-28, -9, 20, 18);
 
     ctx.fillStyle = "#b0743a";
-    ctx.fillRect(-6, -13, 30, 26);
-    ctx.strokeRect(-6, -13, 30, 26);
+    ctx.fillRect(-4, -10, 22, 20);
+    ctx.strokeRect(-4, -10, 22, 20);
 
-    // Bow mooring cleat (chain attachment point)
     ctx.fillStyle = "#e8b354";
     ctx.strokeStyle = "#1c140d";
-    ctx.lineWidth = 2;
+    ctx.lineWidth = 1.5;
     ctx.beginPath();
-    ctx.arc(-68, 4, 6.5, 0, Math.PI * 2);
+    ctx.arc(-52, 3, 5, 0, Math.PI * 2);
     ctx.fill();
     ctx.stroke();
 
-    // Warm bow lantern glow
-    const lanternGrad = ctx.createRadialGradient(54, 0, 2, 54, 0, 22);
+    const lanternGrad = ctx.createRadialGradient(40, 0, 2, 40, 0, 17);
     lanternGrad.addColorStop(0, "rgba(255, 220, 128, 0.95)");
     lanternGrad.addColorStop(1, "rgba(255, 190, 70, 0)");
     ctx.fillStyle = lanternGrad;
     ctx.beginPath();
-    ctx.arc(54, 0, 22, 0, Math.PI * 2);
+    ctx.arc(40, 0, 17, 0, Math.PI * 2);
     ctx.fill();
 
     ctx.fillStyle = "#ffe394";
     ctx.beginPath();
-    ctx.arc(54, 0, 4.5, 0, Math.PI * 2);
+    ctx.arc(40, 0, 3.5, 0, Math.PI * 2);
     ctx.fill();
 
     ctx.restore();
@@ -598,24 +598,22 @@
     ctx.save();
     ctx.translate(CAPSTAN.x, CAPSTAN.y);
 
-    // Base shadow
     ctx.fillStyle = "rgba(10, 14, 16, 0.55)";
     ctx.beginPath();
-    ctx.arc(4, 6, CAPSTAN.drumRadius + 16, 0, Math.PI * 2);
+    ctx.arc(3, 5, CAPSTAN.drumRadius + 12, 0, Math.PI * 2);
     ctx.fill();
 
-    // Ratchet gear base ring
     ctx.save();
     ctx.rotate(state.capstanAngle);
     ctx.fillStyle = "#2b231d";
     ctx.strokeStyle = "#140f0c";
-    ctx.lineWidth = 2.5;
+    ctx.lineWidth = 2;
     ctx.beginPath();
     for (let i = 0; i < CAPSTAN.teethCount; i++) {
       const a1 = (i / CAPSTAN.teethCount) * Math.PI * 2;
       const a2 = ((i + 0.55) / CAPSTAN.teethCount) * Math.PI * 2;
-      const rOuter = CAPSTAN.drumRadius + 12;
-      const rInner = CAPSTAN.drumRadius + 3;
+      const rOuter = CAPSTAN.drumRadius + 9;
+      const rInner = CAPSTAN.drumRadius + 2;
       if (i === 0) ctx.moveTo(Math.cos(a1) * rOuter, Math.sin(a1) * rOuter);
       else ctx.lineTo(Math.cos(a1) * rOuter, Math.sin(a1) * rOuter);
       ctx.lineTo(Math.cos(a2) * rInner, Math.sin(a2) * rInner);
@@ -624,22 +622,20 @@
     ctx.fill();
     ctx.stroke();
 
-    // Capstan brass drum
-    const drumGrad = ctx.createRadialGradient(-10, -10, 6, 0, 0, CAPSTAN.drumRadius);
+    const drumGrad = ctx.createRadialGradient(-8, -8, 4, 0, 0, CAPSTAN.drumRadius);
     drumGrad.addColorStop(0, "#f5cc74");
     drumGrad.addColorStop(0.6, "#c78b33");
     drumGrad.addColorStop(1, "#6b4818");
     ctx.fillStyle = drumGrad;
     ctx.strokeStyle = "#1c130b";
-    ctx.lineWidth = 3;
+    ctx.lineWidth = 2.5;
     ctx.beginPath();
     ctx.arc(0, 0, CAPSTAN.drumRadius, 0, Math.PI * 2);
     ctx.fill();
     ctx.stroke();
 
-    // Crossbar connecting the two capstan nodes
     ctx.strokeStyle = "#261d16";
-    ctx.lineWidth = 10;
+    ctx.lineWidth = 8;
     ctx.lineCap = "round";
     ctx.beginPath();
     ctx.moveTo(-CAPSTAN.armRadius, 0);
@@ -647,33 +643,31 @@
     ctx.stroke();
 
     ctx.strokeStyle = "#d49a42";
-    ctx.lineWidth = 5;
+    ctx.lineWidth = 4;
     ctx.beginPath();
     ctx.moveTo(-CAPSTAN.armRadius, 0);
     ctx.lineTo(CAPSTAN.armRadius, 0);
     ctx.stroke();
 
-    // Center hub bolt
     ctx.fillStyle = "#261d16";
     ctx.strokeStyle = "#f2c567";
-    ctx.lineWidth = 2.5;
+    ctx.lineWidth = 2;
     ctx.beginPath();
-    ctx.arc(0, 0, 12, 0, Math.PI * 2);
+    ctx.arc(0, 0, 9, 0, Math.PI * 2);
     ctx.fill();
     ctx.stroke();
     ctx.restore();
 
-    // Spring-loaded ratchet pawl on the top-left of the gear
     ctx.save();
-    ctx.translate(-CAPSTAN.drumRadius - 10, -CAPSTAN.drumRadius + 6);
+    ctx.translate(-CAPSTAN.drumRadius - 8, -CAPSTAN.drumRadius + 5);
     ctx.rotate(-0.35 + state.pawlKick * 0.25);
     ctx.fillStyle = "#e8b354";
     ctx.strokeStyle = "#1a130d";
-    ctx.lineWidth = 2;
+    ctx.lineWidth = 1.8;
     ctx.beginPath();
-    ctx.moveTo(-12, -5);
-    ctx.lineTo(14, 0);
-    ctx.lineTo(-10, 7);
+    ctx.moveTo(-9, -4);
+    ctx.lineTo(11, 0);
+    ctx.lineTo(-8, 5);
     ctx.closePath();
     ctx.fill();
     ctx.stroke();
@@ -681,7 +675,6 @@
 
     ctx.restore();
 
-    // Draw the two interactive capstan nodes
     const nodes = getNodePositions();
     for (const n of nodes) {
       const isHovered = state.hoverNode === n.index || state.drag.nodeIndex === n.index;
@@ -691,18 +684,18 @@
       if (isHovered) {
         ctx.fillStyle = "rgba(255, 222, 130, 0.28)";
         ctx.beginPath();
-        ctx.arc(0, 0, CAPSTAN.nodeRadius + 9, 0, Math.PI * 2);
+        ctx.arc(0, 0, CAPSTAN.nodeRadius + 7, 0, Math.PI * 2);
         ctx.fill();
       }
 
-      const nodeGrad = ctx.createRadialGradient(-4, -4, 2, 0, 0, CAPSTAN.nodeRadius);
+      const nodeGrad = ctx.createRadialGradient(-3, -3, 2, 0, 0, CAPSTAN.nodeRadius);
       nodeGrad.addColorStop(0, "#fff2c8");
       nodeGrad.addColorStop(0.55, "#ebb34c");
       nodeGrad.addColorStop(1, "#85581b");
 
       ctx.fillStyle = nodeGrad;
       ctx.strokeStyle = "#1a120b";
-      ctx.lineWidth = 3;
+      ctx.lineWidth = 2.5;
       ctx.beginPath();
       ctx.arc(0, 0, CAPSTAN.nodeRadius, 0, Math.PI * 2);
       ctx.fill();
@@ -721,29 +714,27 @@
     ctx.save();
     ctx.globalAlpha = state.hintOpacity;
 
-    // Pulsing ring around Node 1
     ctx.strokeStyle = "#ffe08a";
-    ctx.lineWidth = 2.5;
+    ctx.lineWidth = 2;
     ctx.beginPath();
-    ctx.arc(targetNode.x, targetNode.y, (CAPSTAN.nodeRadius + 10) * pulse, 0, Math.PI * 2);
+    ctx.arc(targetNode.x, targetNode.y, (CAPSTAN.nodeRadius + 8) * pulse, 0, Math.PI * 2);
     ctx.stroke();
 
-    // Short hint callout box
-    const boxX = targetNode.x + 28;
-    const boxY = targetNode.y - 52;
-    const boxW = 228;
-    const boxH = 36;
+    const boxX = targetNode.x + 22;
+    const boxY = targetNode.y - 40;
+    const boxW = 196;
+    const boxH = 30;
 
     ctx.fillStyle = "rgba(18, 30, 36, 0.94)";
     ctx.strokeStyle = "#e8b354";
     ctx.lineWidth = 1.5;
     ctx.beginPath();
-    ctx.roundRect(boxX, boxY, boxW, boxH, 8);
+    ctx.roundRect(boxX, boxY, boxW, boxH, 7);
     ctx.fill();
     ctx.stroke();
 
     ctx.fillStyle = "#f7efe0";
-    ctx.font = "600 13px Segoe UI, sans-serif";
+    ctx.font = "600 11.5px Segoe UI, sans-serif";
     ctx.textAlign = "center";
     ctx.textBaseline = "middle";
     ctx.fillText("Drag or click node to ratchet", boxX + boxW / 2, boxY + boxH / 2);
@@ -755,7 +746,7 @@
     for (const r of state.ripples) {
       ctx.save();
       ctx.strokeStyle = `rgba(195, 226, 234, ${r.alpha})`;
-      ctx.lineWidth = 1.8;
+      ctx.lineWidth = 1.5;
       ctx.beginPath();
       ctx.arc(r.x, r.y, r.r, 0, Math.PI * 2);
       ctx.stroke();
