@@ -197,6 +197,47 @@ api.update(0.05);
 assert.strictEqual(api.state.overpressured, true, "Timer expiry should trigger failure");
 assert(getEl("redlineReason").textContent.includes("Tighter tide timer expired"), "Timer expiry reason should be shown");
 
+// 9. Level 2: test waiting in safe pocket, passing through open gap, and restart restoring opening state
+api.resetScene();
+// Wait for 2.5s at start (during 1.0s lane telegraph + initial blocker sweep) without moving
+for (let i = 0; i < 50; i++) {
+  api.update(0.05);
+}
+assert.strictEqual(api.state.blocked, false, "Waiting before blocker-1 must remain safe");
+
+// Pass cleanly through open gaps across both blockers to win Level 2
+for (let t = 0; t < 900; t++) {
+  const b = api.objects.heavyBarge;
+  const blockerAhead = api.movingBlockers.find((m) => b.position.x - 65 > m.position.x + 16 && b.position.x - 65 < m.position.x + 75);
+  const inBlockerZone = api.movingBlockers.some((m) => Math.abs(b.position.x - m.position.x) <= 82);
+  const wait = blockerAhead && (Math.abs(blockerAhead.position.y - b.position.y) < 95 || api.state.pressure > 25);
+  if ((inBlockerZone || !wait) && api.state.pressure < 75) {
+    api.state.heldKeys.add("KeyD");
+  } else {
+    api.state.heldKeys.delete("KeyD");
+  }
+  api.update(0.05);
+  if (api.state.moored || api.state.blocked || api.state.overpressured) break;
+}
+assert.strictEqual(api.state.moored, true, "Passing through open blocker gaps should win Level 2");
+assert.strictEqual(api.state.blocked, false, "Clean pass should not hit any blocker");
+assert(api.collectibles.every((c) => c.collected), "All 4 Level 2 collectibles should be collected");
+
+// Restart Level 2 and verify opening state is fully restored
+listeners.window.keydown({ code: "KeyR", repeat: false });
+assert.strictEqual(api.state.currentLevel, 2, "Restart should stay on Level 2");
+assert.strictEqual(api.state.time, 0, "Restart should reset state.time to 0");
+assert.strictEqual(api.state.timeRemaining, 45, "Restart should restore 45s tide timer");
+assert.strictEqual(api.state.moored, false, "Restart should clear moored");
+assert.strictEqual(api.state.blocked, false, "Restart should clear blocked");
+assert.strictEqual(api.state.overpressured, false, "Restart should clear overpressured");
+assert.strictEqual(api.state.hudFrozen, false, "Restart should unfreeze HUD");
+assert.strictEqual(api.objects.anchorChain.wound, 0, "Restart should reset chain wound to 0");
+assert.strictEqual(api.objects.heavyBarge.position.x, api.objects.heavyBarge.reset.x, "Restart should restore barge opening X");
+assert.strictEqual(api.movingBlockers[0].position.y, api.movingBlockers[0].baseY, "Restart should restore blocker-1 opening Y");
+assert.strictEqual(api.movingBlockers[1].position.y, api.movingBlockers[1].baseY, "Restart should restore blocker-2 opening Y");
+assert(api.collectibles.every((c) => !c.collected), "Restart should restore all Level 2 collectibles to uncollected");
+
 console.log("ALL_INTERACTION_TESTS_PASSED", {
   mappedClick: mapped,
   collectedAfterRevisit,
