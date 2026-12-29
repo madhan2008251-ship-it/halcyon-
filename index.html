@@ -1,0 +1,47 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Halcyon Capstan — Sheltered Cove Tidepools</title>
+  <link rel="stylesheet" href="style.css" />
+</head>
+<body>
+  <main class="stage" aria-label="Halcyon Capstan Game Scene">
+    <canvas id="gameCanvas" width="1280" height="720"></canvas>
+
+    <header class="hud-top">
+      <div class="title-block">
+        <span class="eyebrow">G1595 · STEP 03 · SHELTERED COVE TIDEPOOLS</span>
+        <h1>Halcyon Capstan</h1>
+      </div>
+      <div class="status-pills">
+        <div class="pill" id="tensionPill">
+          <span class="pill-label">Chain Tension</span>
+          <span class="pill-value" id="tensionValue">0%</span>
+        </div>
+        <div class="pill" id="distancePill">
+          <span class="pill-label">Barge Haul</span>
+          <span class="pill-value" id="distanceValue">0%</span>
+        </div>
+        <div class="pill pill-muted" title="Later hazard: inactive in this introductory cove">
+          <span class="pill-label">Moon-Tide Eddies</span>
+          <span class="pill-value">Inactive</span>
+        </div>
+        <button id="resetBtn" class="btn-reset" type="button">Reset</button>
+      </div>
+    </header>
+
+    <div id="victoryBanner" class="victory-banner hidden" role="status" aria-live="polite">
+      <div class="victory-card">
+        <span class="eyebrow">BERTH SECURED</span>
+        <h2>Heavy Barge Moored</h2>
+        <p>You ratcheted the two-node capstan and hauled the barge through the shifting cove current.</p>
+        <button id="replayBtn" class="btn-primary" type="button">Haul Again</button>
+      </div>
+    </div>
+  </main>
+
+  <script src="game.js"></script>
+</body>
+</html>
