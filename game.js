@@ -47,7 +47,7 @@
       eddyStatus: "Active Blockers",
       timeLimit: 45, // Tighter timing: 45s before moon-tide eddies seal the route
       redline: 76,
-      pressureDecay: 20,
+      pressureDecay: 32,
       currentStrength: 20,
       collectibles: [
         { id: "l2-data-1", label: "Eddy Buoy α", position: { x: 650, y: 249 }, radius: 19, collected: false, reset: { collected: false } },
@@ -56,8 +56,8 @@
         { id: "l2-data-4", label: "Berth Beacon δ", position: { x: 410, y: 278 }, radius: 19, collected: false, reset: { collected: false } },
       ],
       movingBlockers: [
-        { id: "blocker-1", x: 595, baseY: 255, ampY: 92, speed: 1.8, phase: 0, radius: 18, position: { x: 595, y: 255 } },
-        { id: "blocker-2", x: 455, baseY: 272, ampY: 96, speed: 2.2, phase: Math.PI, radius: 18, position: { x: 455, y: 272 } },
+        { id: "blocker-1", x: 625, baseY: 252, ampY: 120, speed: 0.65, phase: 0, radius: 16, position: { x: 625, y: 252 } },
+        { id: "blocker-2", x: 435, baseY: 274, ampY: 120, speed: 0.72, phase: Math.PI, radius: 16, position: { x: 435, y: 274 } },
       ],
     },
   };
@@ -174,7 +174,7 @@
 
   const WIND_KEYS = new Set(["KeyD", "ArrowRight", "KeyW", "ArrowUp"]);
   const RELEASE_KEYS = new Set(["KeyA", "ArrowLeft", "KeyS", "ArrowDown"]);
-  const KEY_RATCHET_SPEED = 2.6; // radians per second while key is held
+  const KEY_RATCHET_SPEED = 3.0; // radians per second while key is held
 
   function syncNodePositions() {
     const drum = objects.capstanDrum;
@@ -374,7 +374,7 @@
       chain.wound = Math.min(1, chain.wound + teethGained * 0.042);
 
       // Winding adds temporary strain to the central pressure gauge
-      state.pressure = Math.min(100, state.pressure + teethGained * 11);
+      state.pressure = Math.min(100, state.pressure + teethGained * 9.2);
 
       if (!state.firstSuccess) {
         state.firstSuccess = true;
