@@ -636,8 +636,10 @@
     }
 
     const allDataCollected = collectibles.every((c) => c.collected);
+    const hasTimeLeft = state.timeRemaining === null || state.timeRemaining > 0;
+    const pressureSafe = !state.overpressured && state.pressure < cfg.redline;
     const distToBerth = Math.hypot(barge.position.x - berth.position.x, barge.position.y - berth.position.y);
-    if (!state.moored && !state.overpressured && !state.blocked && allDataCollected && chain.wound >= 0.98 && distToBerth < berth.shape.radius + 12) {
+    if (!state.moored && pressureSafe && !state.blocked && hasTimeLeft && allDataCollected && chain.wound >= 0.98 && distToBerth < berth.shape.radius + 12) {
       state.moored = true;
       victoryReasonEl.textContent = `Success: All ${collectibles.length} scientific data readings collected and heavy barge moored in ${formatElapsed(state.elapsedTime)}.`;
       nextLevelBtn.classList.toggle("hidden", state.currentLevel !== 1);
