@@ -113,9 +113,14 @@
       pointerDownPos: null,
     },
     hoverNode: -1,
+    heldKeys: new Set(),
     pointer: { x: 0, y: 0, inside: false },
     ripples: [],
   };
+
+  const WIND_KEYS = new Set(["KeyD", "ArrowRight", "KeyW", "ArrowUp"]);
+  const RELEASE_KEYS = new Set(["KeyA", "ArrowLeft", "KeyS", "ArrowDown"]);
+  const KEY_RATCHET_SPEED = 2.6; // radians per second while key is held
 
   function syncNodePositions() {
     const drum = objects.capstanDrum;
@@ -212,19 +217,35 @@
       return;
     }
 
-    const isDragging = state.drag.active;
-    objects.capstanDrum.state = isDragging ? "selected" : "idle";
-    objects.anchorChain.state = isDragging ? "selected" : "idle";
-    objects.heavyBarge.state = isDragging ? "selected" : "idle";
-    objects.mooringBerth.state = isDragging ? "selected" : "idle";
+    const isKeyboardControlling = isWindKeyHeld() || isReleaseKeyHeld();
+    const isActive = state.drag.active || isKeyboardControlling;
+    objects.capstanDrum.state = isActive ? "selected" : "idle";
+    objects.anchorChain.state = isActive ? "selected" : "idle";
+    objects.heavyBarge.state = isActive ? "selected" : "idle";
+    objects.mooringBerth.state = isActive ? "selected" : "idle";
 
     for (const node of capstanNodes) {
-      const active = state.drag.nodeIndex === node.index || state.hoverNode === node.index;
+      const active = state.drag.nodeIndex === node.index || state.hoverNode === node.index || isKeyboardControlling;
       node.state = active ? "selected" : "idle";
     }
   }
 
-  function advanceRatchet(radians) {
+  function isWindKeyHeld() {
+    for (const k of WIND_KEYS) {
+      if (state.heldKeys.has(k)) return true;
+    }
+    return false;
+  }
+
+  function isReleaseKeyHeld() {
+    for (const k of RELEASE_KEYS) {
+      if (state.heldKeys.has(k)) return true;
+    }
+    return false;
+  }
+
+  // Shared action: wind rope/chain clockwise around the capstan
+  function windRope(radians) {
     if (radians <= 0 || state.moored || state.overpressured) return;
     const drum = objects.capstanDrum;
     const chain = objects.anchorChain;
@@ -241,7 +262,7 @@
       drum.pawlKick = 1;
       chain.wound = Math.min(1, chain.wound + teethGained * 0.042);
 
-      // Each ratchet adds temporary strain to the central pressure gauge
+      // Winding adds temporary strain to the central pressure gauge
       state.pressure = Math.min(100, state.pressure + teethGained * 11);
 
       if (!state.firstSuccess) {
@@ -251,6 +272,38 @@
       const cleat = getBargeCleatPos();
       state.ripples.push({ x: cleat.x, y: cleat.y, r: 6, alpha: 0.55 });
     }
+  }
+
+  // Shared action: release rope/chain counter-clockwise to slacken & relieve pressure
+  function releaseRope(radians) {
+    if (radians <= 0 || state.moored || state.overpressured) return;
+    const drum = objects.capstanDrum;
+    const chain = objects.anchorChain;
+    if (chain.wound <= 0) return;
+
+    drum.angle -= radians;
+    syncNodePositions();
+
+    const toothStep = (Math.PI * 2) / drum.shape.teethCount;
+    const newToothIndex = Math.floor((drum.angle + 0.4) / toothStep);
+
+    if (newToothIndex < drum.toothIndex) {
+      const teethReleased = drum.toothIndex - newToothIndex;
+      drum.toothIndex = newToothIndex;
+      drum.pawlKick = 0.65;
+      chain.wound = Math.max(0, chain.wound - teethReleased * 0.042);
+      state.pressure = Math.max(0, state.pressure - teethReleased * 9);
+    }
+  }
+
+  function clearHeldInputs() {
+    state.heldKeys.clear();
+    state.drag.active = false;
+    state.drag.nodeIndex = -1;
+    state.hoverNode = -1;
+    canvas.classList.remove("dragging");
+    canvas.style.cursor = "default";
+    updateInteractiveStates();
   }
 
   function findHitNode(pt) {
@@ -301,7 +354,10 @@
 
     if (delta > 0) {
       state.drag.accumulatedDelta += delta;
-      advanceRatchet(delta);
+      windRope(delta);
+    } else if (delta < 0) {
+      state.drag.accumulatedDelta += Math.abs(delta);
+      releaseRope(-delta);
     }
   });
 
@@ -319,7 +375,7 @@
       const dist = Math.hypot(pt.x - state.drag.pointerDownPos.x, pt.y - state.drag.pointerDownPos.y);
       if (dist < 12) {
         const oneTooth = (Math.PI * 2) / objects.capstanDrum.shape.teethCount + 0.02;
-        advanceRatchet(oneTooth);
+        windRope(oneTooth);
       }
     }
 
@@ -332,12 +388,41 @@
   canvas.addEventListener("pointerup", endDrag);
   canvas.addEventListener("pointercancel", endDrag);
 
+  window.addEventListener("keydown", (e) => {
+    if (WIND_KEYS.has(e.code) || RELEASE_KEYS.has(e.code)) {
+      e.preventDefault();
+      state.heldKeys.add(e.code);
+      updateInteractiveStates();
+    } else if (e.code === "KeyR" && !e.repeat) {
+      resetScene();
+    }
+  });
+
+  window.addEventListener("keyup", (e) => {
+    if (state.heldKeys.delete(e.code)) {
+      updateInteractiveStates();
+    }
+  });
+
+  window.addEventListener("blur", clearHeldInputs);
+  document.addEventListener("visibilitychange", () => {
+    if (document.hidden) clearHeldInputs();
+  });
+
   retryBtn.addEventListener("click", resetScene);
   replayBtn.addEventListener("click", resetScene);
   retryDangerBtn.addEventListener("click", resetScene);
 
   function update(dt) {
     state.time += dt;
+
+    if (!state.moored && !state.overpressured) {
+      if (isWindKeyHeld()) {
+        windRope(KEY_RATCHET_SPEED * dt);
+      } else if (isReleaseKeyHeld()) {
+        releaseRope(KEY_RATCHET_SPEED * dt);
+      }
+    }
 
     if (state.firstSuccess && state.hintOpacity > 0) {
       state.hintOpacity = Math.max(0, state.hintOpacity - dt * 2.8);

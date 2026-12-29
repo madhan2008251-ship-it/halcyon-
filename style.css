@@ -216,6 +216,17 @@ body {
   color: var(--accent-brass);
 }
 
+.instructions-text kbd {
+  display: inline-block;
+  padding: 1px 6px;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 11px;
+  color: var(--text-bright);
+  background: rgba(255, 255, 255, 0.08);
+  border: 1px solid rgba(126, 168, 178, 0.32);
+  border-radius: 4px;
+}
+
 .pointer-readout {
   font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
   font-size: 11px;
