@@ -4,6 +4,7 @@
 
   const pressureValueEl = document.getElementById("pressureValue");
   const pressureFillEl = document.getElementById("pressureFill");
+  const dataValueEl = document.getElementById("dataValue");
   const distanceValueEl = document.getElementById("distanceValue");
   const pointerCoordsEl = document.getElementById("pointerCoords");
   const victoryBannerEl = document.getElementById("victoryBanner");
@@ -75,6 +76,13 @@
   };
 
   const capstanNodes = [objects.capstanNodeA, objects.capstanNodeB];
+
+  // Level 1 scientific data collectibles along the sheltered cove haul route (collect once per id)
+  const collectibles = [
+    { id: "data-1", label: "Current Sensor α", position: { x: 625, y: 252 }, radius: 20, collected: false, reset: { collected: false } },
+    { id: "data-2", label: "Tidepool Core β", position: { x: 520, y: 265 }, radius: 20, collected: false, reset: { collected: false } },
+    { id: "data-3", label: "Salinity Probe γ", position: { x: 425, y: 277 }, radius: 20, collected: false, reset: { collected: false } },
+  ];
 
   // Receding moon-tide eddy route markers (inactive in introductory layout)
   const INACTIVE_EDDIES = [
@@ -164,6 +172,10 @@
     m.position.x = m.reset.x;
     m.position.y = m.reset.y;
     m.state = m.reset.state;
+
+    for (const item of collectibles) {
+      item.collected = item.reset.collected;
+    }
 
     state.pressure = 0;
     state.moored = false;
@@ -481,6 +493,19 @@
     chain.position.x = (drum.position.x + cleat.x) * 0.5;
     chain.position.y = (drum.position.y + cleat.y) * 0.5;
 
+    // Level 1 mechanic: collect scientific data once per unique id when barge enters range
+    if (!state.overpressured) {
+      for (const item of collectibles) {
+        if (!item.collected) {
+          const d = Math.hypot(barge.position.x - item.position.x, barge.position.y - item.position.y);
+          if (d <= item.radius + 36) {
+            item.collected = true;
+            state.ripples.push({ x: item.position.x, y: item.position.y, r: 8, alpha: 0.75 });
+          }
+        }
+      }
+    }
+
     const distToBerth = Math.hypot(barge.position.x - berth.position.x, barge.position.y - berth.position.y);
     if (!state.moored && !state.overpressured && chain.wound >= 0.98 && distToBerth < berth.shape.radius + 12) {
       state.moored = true;
@@ -503,6 +528,8 @@
     const pct = Math.round(state.pressure);
     pressureValueEl.textContent = `${pct}%`;
     pressureFillEl.style.width = `${Math.min(100, pct)}%`;
+    const collectedCount = collectibles.filter((c) => c.collected).length;
+    dataValueEl.textContent = `${collectedCount} / ${collectibles.length}`;
     distanceValueEl.textContent = `${Math.round(objects.anchorChain.wound * 100)}%`;
 
     if (state.pointer.inside) {
@@ -1014,6 +1041,49 @@
     ctx.restore();
   }
 
+  function drawCollectibles() {
+    for (const item of collectibles) {
+      ctx.save();
+      ctx.translate(item.position.x, item.position.y);
+
+      if (item.collected) {
+        // Empty spot after single collection: revisiting does not re-collect
+        ctx.setLineDash([4, 4]);
+        ctx.strokeStyle = "rgba(126, 168, 178, 0.25)";
+        ctx.lineWidth = 1.2;
+        ctx.beginPath();
+        ctx.arc(0, 0, item.radius * 0.75, 0, Math.PI * 2);
+        ctx.stroke();
+        ctx.setLineDash([]);
+      } else {
+        const pulse = 1 + Math.sin(state.time * 3.5) * 0.1;
+        ctx.fillStyle = "rgba(107, 240, 255, 0.16)";
+        ctx.beginPath();
+        ctx.arc(0, 0, item.radius * pulse, 0, Math.PI * 2);
+        ctx.fill();
+
+        ctx.fillStyle = "#6bf0ff";
+        ctx.strokeStyle = "#10232b";
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        ctx.moveTo(0, -10);
+        ctx.lineTo(9, 0);
+        ctx.lineTo(0, 10);
+        ctx.lineTo(-9, 0);
+        ctx.closePath();
+        ctx.fill();
+        ctx.stroke();
+
+        ctx.fillStyle = "#d9faff";
+        ctx.font = "600 10px Segoe UI, sans-serif";
+        ctx.textAlign = "center";
+        ctx.fillText(item.label, 0, -16);
+      }
+
+      ctx.restore();
+    }
+  }
+
   function drawRipples() {
     for (const r of state.ripples) {
       ctx.save();
@@ -1031,6 +1101,7 @@
     drawBackground();
     drawInactiveHazards();
     drawBerthZone();
+    drawCollectibles();
     drawRipples();
     drawQuayPier();
     drawAnchorChain();
